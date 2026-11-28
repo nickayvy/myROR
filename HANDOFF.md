@@ -101,9 +101,23 @@ Labels used throughout:
 - Connection string and storage credential are in the git-ignored `.env`. `.env.example` lists every variable.
 - Region note: Object Storage is not offered in `us-west-2`, so the project is in `us-east-2`.
 
+### Now Playing (added 2026-11-28) [PROPOSED]
+
+The user asked for the song playing on their phone to show on the mirror "like the iPhone media modal", with live bitrate and other streaming stats "to show distributed systems and networking". Design, research and setup: `server/nowplaying/README.md`.
+
+| # | Choice | Why |
+| --- | --- | --- |
+| A12 | The phone streams to the mirror over **AirPlay 2** (shairport-sync on the Pi, metadata pipe into mirror-api) | Works for every app on the iPhone, and the audio really crosses the network, so bitrate, RTT and retransmits are measured, not quoted. A web app cannot read another iOS app's now-playing; the Spotify Web API is Spotify-only and since Feb 2026 limited to Premium and 5 users in Development Mode |
+| A13 | `NOWPLAYING_SOURCE=sim` (default with mock hardware) runs a stream lab: real UDP over loopback through an emulated link, RFC 3550 measurements, adaptive bitrate; the phone can degrade the link live | Lets the feature be built, tested and demonstrated without a phone or Pi |
+| A14 | `nowplaying.*` WebSocket events are a subscribed topic; clients sync clocks NTP-style and run the progress bar locally | No per-second position traffic; nothing is pushed to clients that are not showing the card |
+
+- **New hardware question (Q16): AirPlay makes the mirror the speaker. Add one?** For example a small I2S amplifier + speaker behind the glass, or a USB speaker. Without it AirPlay to the mirror is silent. Not bought; not in section 8's parts list.
+- Built and tested here: backend package, 36+ tests (`server/tests/nowplaying/`), phone screen (`/nowplaying`, mini player on Today), mirror card in MMM-Stylist (preview without MagicMirror: `mirror/MMM-Stylist/dev/preview.html`). The pre-existing Postgres-backed suite was not re-run in this session (no docker).
+- [UNTESTED] on real hardware: shairport-sync on the Pi, iOS using buffered (TCP) AirPlay 2 for music so `ss` sees the stream, cover-art sizes.
+
 ### Still needed from the user
 
-fal key, Anthropic API key, three calendar iCal links, weather location and timezone, Reminders list names (Q13), the Pi's SSH address and username, and the hardware answers Q3–Q7 and Q15.
+fal key, Anthropic API key, three calendar iCal links, weather location and timezone, Reminders list names (Q13), the Pi's SSH address and username, the hardware answers Q3–Q7 and Q15, and Q16 (a speaker for AirPlay).
 
 ---
 

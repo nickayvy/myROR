@@ -131,3 +131,30 @@
 }
 .stylist-cover-banner[hidden] { display: none; }
 @keyframes stylist-pulse { 50% { background: #e09000; } }
+
+/* now playing: like the iOS lock-screen media card, light on black. The artwork is the
+   only bright area and is kept small so the mirror still reads as a mirror. */
+.stylist-np { width: 620px; margin: 0 auto 40px; text-align: left; transition: opacity 0.6s ease; }
+.stylist-np.paused { opacity: 0.55; }
+.np-card { display: flex; align-items: center; gap: 28px; }
+.np-art { width: 150px; height: 150px; border-radius: 18px; object-fit: cover; flex: none; background: #1a1a1a; }
+.np-art-none { display: flex; align-items: center; justify-content: center; font-size: 64px; color: #555; }
+.np-body { flex: 1; min-width: 0; }
+.np-title { font-size: 38px; font-weight: 500; line-height: 1.15; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-artist { font-size: 28px; font-weight: 300; color: #a8a8a8; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-bar { height: 6px; border-radius: 3px; background: #333; margin-top: 18px; overflow: hidden; }
+.np-bar span { display: block; height: 100%; width: 0; background: #e8e8e8; border-radius: 3px; transition: width 0.5s linear; }
+.np-times { display: flex; justify-content: space-between; font-size: 20px; color: #8a8a8a; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.np-stats { margin-top: 22px; padding-top: 16px; border-top: 1px solid #222; font-size: 22px; color: #9a9a9a; display: grid; grid-template-columns: auto 1fr; column-gap: 18px; row-gap: 8px; align-items: center; }
+.np-stats[hidden] { display: none !important; }
+.np-rate { color: #ddd; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.np-rate b { font-size: 30px; font-weight: 500; color: #fff; }
+.np-dim { color: #666; }
+.np-spark { width: 100%; height: 30px; }
+.np-spark polyline { fill: none; stroke: #cfcfcf; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.np-spark line { stroke: #555; stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.np-kv { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 22px; font-variant-numeric: tabular-nums; }
+.np-kv b { color: #e6e6e6; font-weight: 500; }
+.np-kv .warn b { color: #ffc966; }
+.np-kv .bad b { color: #ff8a80; }
+.np-route { grid-column: 1 / -1; font-size: 18px; color: #6f6f6f; }

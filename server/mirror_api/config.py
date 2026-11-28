@@ -94,6 +94,11 @@ class Settings(BaseSettings):
     # face_blurred=false, original_key null.
     face_blur: bool = False
 
+    # Now Playing on the mirror (nowplaying/). auto: the simulated stream lab with mock
+    # hardware, AirPlay (shairport-sync's metadata pipe) on the Pi. off: no card at all.
+    nowplaying_source: Literal["auto", "off", "sim", "airplay"] = "auto"
+    shairport_metadata_pipe: Path = Path("/tmp/shairport-sync-metadata")
+
     # Not in .env.example on purpose: internal knobs with safe defaults.
     db_pool_max_size: int = Field(default=5, ge=1)
     db_pool_max_idle_s: float = Field(default=60.0, gt=0)
@@ -169,6 +174,12 @@ class Settings(BaseSettings):
     def dev_controls(self) -> bool:
         """Dev-only routes that drive the mock hardware from outside the process."""
         return self.app_env == "dev" and self.hardware == "mock"
+
+    @property
+    def nowplaying_mode(self) -> str:
+        if self.nowplaying_source != "auto":
+            return self.nowplaying_source
+        return "sim" if self.hardware == "mock" else "airplay"
 
     @property
     def db_configured(self) -> bool:

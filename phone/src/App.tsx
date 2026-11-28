@@ -17,6 +17,7 @@ import { CheckinScreen } from "./screens/Checkin";
 import { Style } from "./screens/Style";
 import { Settings } from "./screens/Settings";
 import { More } from "./screens/More";
+import { NowPlayingScreen } from "./screens/NowPlaying";
 
 function useToken() {
   return useSyncExternalStore(onTokenChange, getToken);
@@ -27,7 +28,7 @@ const TABS = [
   { path: "/closet", label: "Closet", icon: Icon.closet, match: (p: string) => p.startsWith("/closet") },
   { path: "/add", label: "Add", icon: Icon.add, match: (p: string) => p.startsWith("/add") },
   { path: "/inbox", label: "Inbox", icon: Icon.inbox, match: (p: string) => p.startsWith("/inbox") },
-  { path: "/more", label: "More", icon: Icon.more, match: (p: string) => ["/more", "/style", "/settings"].some((x) => p.startsWith(x)) },
+  { path: "/more", label: "More", icon: Icon.more, match: (p: string) => ["/more", "/style", "/settings", "/nowplaying"].some((x) => p.startsWith(x)) },
 ];
 
 function TabBar({ path, inboxCount }: { path: string; inboxCount: number }) {
@@ -104,6 +105,7 @@ export function App() {
   else if (path === "/style") screen = <Style />;
   else if (path === "/settings") screen = <Settings />;
   else if (path === "/more") screen = <More />;
+  else if (path === "/nowplaying") screen = <NowPlayingScreen />;
   else screen = <Today />;
 
   return (

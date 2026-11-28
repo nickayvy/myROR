@@ -16,6 +16,9 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let pingTimer: ReturnType<typeof setInterval> | undefined;
 let started = false;
 let everOpened = false;
+// Topic subscriptions (refcounted). High-rate events (nowplaying.*) are only sent to
+// sockets that subscribed; every (re)connect re-sends the current set.
+const topics = new Map<string, number>();
 
 function setStatus(s: WsStatus) {
   status = s;
@@ -80,6 +83,7 @@ function connect() {
       pingTimer = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
       }, 25000);
+      if (topics.size) ws.send(JSON.stringify({ type: "subscribe", topics: [...topics.keys()] }));
       // Anything may have changed while we were away: tell screens to refetch.
       emitLocal({ type: everOpened ? "reconnected" : "connected" });
       everOpened = true;
@@ -118,6 +122,31 @@ function wake() {
     socket = null;
     connect();
   }
+}
+
+/** Send a message if the socket is authenticated and open. Returns whether it was sent. */
+export function sendWs(msg: Record<string, unknown>): boolean {
+  if (!socket || socket.readyState !== WebSocket.OPEN || status !== "open") return false;
+  socket.send(JSON.stringify(msg));
+  return true;
+}
+
+/** Ask the server for a topic's events while the returned function has not been called. */
+export function subscribeTopic(topic: string): () => void {
+  const n = topics.get(topic) ?? 0;
+  topics.set(topic, n + 1);
+  if (n === 0) sendWs({ type: "subscribe", topics: [topic] });
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const left = (topics.get(topic) ?? 1) - 1;
+    if (left > 0) topics.set(topic, left);
+    else {
+      topics.delete(topic);
+      sendWs({ type: "unsubscribe", topics: [topic] });
+    }
+  };
 }
 
 export function startWs(): void {

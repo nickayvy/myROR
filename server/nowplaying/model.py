@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from netmon.model import DeviceHealth
+
 PlayState = Literal["playing", "paused", "stopped"]
 
 
@@ -60,16 +62,6 @@ class NowPlaying(BaseModel):
     server_time_ms: float = Field(default_factory=now_ms)
 
 
-class ClientLink(BaseModel):
-    """What one WebSocket subscriber reported about its own link (time.sync results)."""
-
-    kind: str
-    id: str
-    rtt_ms: float | None = None
-    offset_ms: float | None = None
-    age_s: float = 0.0
-
-
 class StreamStats(BaseModel):
     at_ms: float = Field(default_factory=now_ms)
     transport: str = ""
@@ -91,7 +83,7 @@ class StreamStats(BaseModel):
     retrans: int | None = None  # TCP retransmits (AirPlay 2 buffered audio)
     bytes_received: int | None = None
     quality_events: list[str] = Field(default_factory=list)  # newest last, "320→160 kbps: loss 9%"
-    clients: list[ClientLink] = Field(default_factory=list)
+    clients: list[DeviceHealth] = Field(default_factory=list)  # netmon heartbeat registry
     note: str = ""
 
 

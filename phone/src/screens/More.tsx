@@ -3,6 +3,7 @@ import { navigate } from "../lib/router";
 export function More() {
   const rows: [string, string, string][] = [
     ["🎵", "Now Playing & stream stats", "/nowplaying"],
+    ["📶", "Network & device heartbeats", "/network"],
     ["📷", "Mirror photo", "/capture"],
     ["🧍", "Check in what I'm wearing", "/checkin"],
     ["✨", "Style profile", "/style"],

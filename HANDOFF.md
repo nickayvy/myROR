@@ -114,7 +114,16 @@ The user asked for the song playing on their phone to show on the mirror "like t
 - **New hardware question (Q16): AirPlay makes the mirror the speaker. Add one?** For example a small I2S amplifier + speaker behind the glass, or a USB speaker. Without it AirPlay to the mirror is silent. Not bought; not in section 8's parts list.
 - Built and tested here: backend package, 57 tests (`server/tests/nowplaying/`, after a Sonnet QA bug hunt fixed 23 issues), phone screen (`/nowplaying`, mini player on Today), mirror card in MMM-Stylist (preview without MagicMirror: `mirror/MMM-Stylist/dev/preview.html`). The pre-existing Postgres-backed suite was not re-run in this session (no docker).
 - [UNTESTED] on real hardware: shairport-sync on the Pi, iOS using buffered (TCP) AirPlay 2 for music so `ss` sees the stream, cover-art sizes.
-- Known gaps: the AirPlay bitrate sums every TCP socket to the phone's IP (including the phone app's own API/WebSocket traffic), so it slightly overstates audio; filter by shairport-sync's port once confirmed on the Pi. If shairport-sync dies without sending `pend`/`aend`, the card stays "playing" until the next metadata item (no expiry yet).
+- Known gaps: the AirPlay bitrate sums every TCP socket to the phone's IP (including the phone app's own API/WebSocket traffic), so it slightly overstates audio; filter by shairport-sync's port once confirmed on the Pi.
+
+### Network panel (added 2026-11-28) [PROPOSED]
+
+The user asked for "something that showcases networking skills" as its own module under the clock, with bandwidth "like Task Manager" and a device heartbeat. Design: `server/netmon/README.md`.
+
+- `mirror/MMM-NetPulse` (under the clock): a live Send/Receive chart of the Pi's default-route interface from `/proc/net/dev`, plus Wi-Fi dBm. It also lists every connected screen and the audio source with a φ-accrual failure detector: alive / suspect / down, or left on a clean disconnect.
+- Phone `/network`: the same chart, the device list, the mirror as judged from the phone, and a "Go silent for 15 s" failure-detection demo.
+- Every WebSocket client now heartbeats every 2 s (`heartbeat` / `heartbeat.ack`). The Now Playing device list uses the same registry. The stale-AirPlay gap is closed: the card is hidden after the sender has been down for 20 s while "playing".
+- [UNTESTED] on the Pi: `/proc/net/wireless` values from its Wi-Fi driver; the CPU cost of the 30 fps canvas (set `smooth: false` if needed).
 
 ### Still needed from the user
 

@@ -19,6 +19,38 @@ let everOpened = false;
 // Topic subscriptions (refcounted). High-rate events (nowplaying.*) are only sent to
 // sockets that subscribed; every (re)connect re-sends the current set.
 const topics = new Map<string, number>();
+// Heartbeats for the mirror's network panel: every 2 s while the socket is open. The
+// server answers "heartbeat.ack" (handled in api/netmon.ts). silentUntil lets the user
+// demo failure detection: heartbeats stop but the socket stays open.
+const HEARTBEAT_MS = 2000;
+let beatTimer: ReturnType<typeof setInterval> | undefined;
+let beatSeq = 0;
+let silentUntil = 0;
+const silenceListeners = new Set<() => void>();
+
+function beat() {
+  if (Date.now() < silentUntil) return;
+  if (socket && socket.readyState === WebSocket.OPEN && status === "open") {
+    socket.send(JSON.stringify({ type: "heartbeat", seq: ++beatSeq, t: Date.now() }));
+  }
+}
+
+/** Stop sending heartbeats for `ms` without closing the socket (failure-detection demo). */
+export function goSilent(ms: number): void {
+  silentUntil = Date.now() + ms;
+  silenceListeners.forEach((l) => l());
+  setTimeout(() => {
+    beat();
+    silenceListeners.forEach((l) => l());
+  }, ms + 10);
+}
+export function silentUntilMs(): number {
+  return silentUntil;
+}
+export function onSilence(l: () => void): () => void {
+  silenceListeners.add(l);
+  return () => silenceListeners.delete(l);
+}
 
 function setStatus(s: WsStatus) {
   status = s;
@@ -84,6 +116,9 @@ function connect() {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
       }, 25000);
       if (topics.size) ws.send(JSON.stringify({ type: "subscribe", topics: [...topics.keys()] }));
+      clearInterval(beatTimer);
+      beat();
+      beatTimer = setInterval(beat, HEARTBEAT_MS);
       // Anything may have changed while we were away: tell screens to refetch.
       emitLocal({ type: everOpened ? "reconnected" : "connected" });
       everOpened = true;
@@ -93,6 +128,7 @@ function connect() {
   };
   ws.onclose = (ev) => {
     clearInterval(pingTimer);
+    clearInterval(beatTimer);
     if (socket === ws) socket = null;
     setStatus("closed");
     if (ev.code === 4401) {
@@ -165,7 +201,8 @@ export function stopWs(): void {
   started = false;
   clearTimeout(retryTimer);
   clearInterval(pingTimer);
-  socket?.close();
+  clearInterval(beatTimer);
+  socket?.close(1000);
   socket = null;
   setStatus("closed");
 }

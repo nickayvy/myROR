@@ -8,6 +8,15 @@ sends {"type": "time.sync", "t0": <its clock, ms>} and gets "time.sync" with dat
 offset = ((t1 - t0) + (t2 - t3)) / 2, rtt = (t3 - t0) - (t2 - t1). It may then send
 {"type": "time.report", "rtt_ms", "offset_ms"} (its best sample), shown to every client
 in nowplaying.stats.clients.
+
+Heartbeats (network panel, see netmon/): {"type": "heartbeat", "seq": n, "t": <client ms>}
+every 2 s, answered with "heartbeat.ack" {seq, t, server_ms, id} (id: this connection in the
+device list) so the client can time the
+round trip and notice a dead mirror. The first heartbeat arms a φ-accrual failure
+detector for this connection. Only heartbeats feed it: other messages (time.sync bursts)
+would distort the learned rhythm. A local
+client (the mirror) may label itself with "name". Closing the socket cleanly (1000/1001)
+marks the device "left"; any other ending marks it "down".
 """
 
 from __future__ import annotations
@@ -21,13 +30,15 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from mirror_api.auth import AuthUnavailable
 from mirror_api.deps import is_local
 from mirror_api.ws import WsClient
+from netmon import get_netmon
 from nowplaying import get_service
 from nowplaying.model import now_ms
 
 AUTH = "none"
 router = APIRouter(tags=["ws"])
 AUTH_TIMEOUT_S = 5.0
-TOPICS = {"nowplaying"}
+TOPICS = {"nowplaying", "netmon"}
+CLEAN_CLOSE = {1000, 1001}
 
 
 @router.websocket("/ws")
@@ -37,6 +48,7 @@ async def websocket(ws: WebSocket) -> None:
     await ws.accept()
     if is_local(ws):
         client = WsClient(ws, "mirror")
+        name = "Mirror"
     else:
         try:
             msg = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT_S)
@@ -50,14 +62,27 @@ async def websocket(ws: WebSocket) -> None:
                 await ws.close(code=4401)
             return
         client = WsClient(ws, "phone", device_id=str(device.id))
+        name = device.name or "Phone"
     hub.add(client)
     await hub.send(client, "hello", {"kind": client.kind})
-    link_id = f"{client.kind}-{(client.device_id or format(id(client), 'x'))[-6:]}"
+    netmon = get_netmon(services)
+    link_id = netmon.new_id(client.kind, client.device_id)
+    netmon.registry.join(link_id, client.kind, name, now_ms())
+    clean = False
     try:
         while True:
             msg = await ws.receive_json()
             t1 = now_ms()
             kind = msg.get("type") if isinstance(msg, dict) else None
+            if kind == "heartbeat":
+                netmon.registry.beat(link_id, t1)
+                label = msg.get("name")
+                if client.kind == "mirror" and isinstance(label, str):
+                    netmon.registry.rename(link_id, label.strip()[:40])
+                seq, t = msg.get("seq"), msg.get("t")
+                await hub.send(client, "heartbeat.ack", {
+                    "seq": seq if _finite(seq) else None, "t": t if _finite(t) else None,
+                    "server_ms": now_ms(), "id": link_id})
             if kind == "ping":
                 await hub.send(client, "pong")
             elif kind in ("subscribe", "unsubscribe"):
@@ -68,6 +93,9 @@ async def websocket(ws: WebSocket) -> None:
                         client.topics |= names
                     else:
                         client.topics -= names
+                    if kind == "subscribe" and "netmon" in names:
+                        await hub.send(client, "netmon.snapshot",
+                                       netmon.snapshot().model_dump(mode="json"))
                     if kind == "subscribe" and "nowplaying" in names:
                         # a fresh subscriber gets the current picture at once
                         svc = get_service(services)
@@ -78,17 +106,16 @@ async def websocket(ws: WebSocket) -> None:
                 if _finite(t0):  # NaN/Infinity are not valid JSON for the client to parse
                     await hub.send(client, "time.sync", {"t0": t0, "t1": t1, "t2": now_ms()})
             elif kind == "time.report":
-                get_service(services).record_link(
-                    client.kind, link_id, _num(msg.get("rtt_ms")), _num(msg.get("offset_ms")))
-    except (WebSocketDisconnect, ValueError, RuntimeError, KeyError):
+                netmon.registry.link(link_id, _num(msg.get("rtt_ms")), _num(msg.get("offset_ms")))
+    except WebSocketDisconnect as e:
+        clean = e.code in CLEAN_CLOSE
+    except (ValueError, RuntimeError, KeyError):
         pass  # KeyError: a binary frame where we only speak JSON text
     finally:
         hub.remove(client)
+        netmon.registry.end(link_id, clean=clean)
         with contextlib.suppress(Exception):  # no-op when the peer already left
             await ws.close(code=1003)
-        nowplaying = getattr(services, "nowplaying", None)
-        if nowplaying is not None:
-            nowplaying.forget_link(link_id)
 
 
 def _finite(v) -> bool:

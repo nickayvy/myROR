@@ -1,0 +1,52 @@
+/* MMM-NetPulse: light on pure black (two-way glass), sized for a portrait 1080x1920 panel
+   read from 1-2 m. Override in MagicMirror's css/custom.css. */
+
+.netpulse { color: #d8d8d8; text-align: left; margin-top: 18px; font-variant-numeric: tabular-nums; }
+.netpulse [hidden] { display: none !important; }
+
+.np2-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.np2-title { font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; color: #9a9a9a; }
+.np2-iface { font-size: 18px; color: #8f8f8f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np2-iface.bad { color: #ff8a80; }
+
+.np2-rates { display: flex; gap: 26px; margin: 6px 0 8px; font-size: 20px; color: #a6a6a6; }
+.np2-rates b { font-size: 26px; font-weight: 500; color: #fff; display: inline-block; min-width: 4.6em; }
+.np2-key { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 8px; border-top: 3px solid #f0f0f0; }
+.np2-key.tx { border-top: 3px dashed #aaa; }
+
+.np2-chart { position: relative; }
+.np2-chart canvas { display: block; }
+.np2-ymax, .np2-span { position: absolute; font-size: 15px; color: #8a8a8a; pointer-events: none; }
+.np2-ymax { top: 4px; right: 6px; }
+.np2-span { bottom: 4px; left: 6px; }
+
+.np2-devices { list-style: none; margin: 12px 0 0; padding: 0; }
+.np2-devices li {
+	display: grid; grid-template-columns: 16px auto auto 1fr; align-items: baseline;
+	column-gap: 10px; font-size: 20px; line-height: 1.5; transition: opacity 0.6s ease;
+}
+.np2-name { color: #eee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+.np2-name small { font-size: 14px; color: #8a8a8a; }
+.np2-state { font-size: 16px; text-transform: uppercase; letter-spacing: 0.06em; color: #9a9a9a; }
+.np2-detail { font-size: 15px; color: #8a8a8a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+
+.np2-dot { width: 10px; height: 10px; border-radius: 50%; background: #8fe3a5; align-self: center; position: relative; }
+.np2-dot.pulse::after {
+	content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid currentColor;
+	color: #8fe3a5; animation: np2-pulse 0.9s ease-out forwards;
+}
+@keyframes np2-pulse { from { opacity: 0.9; transform: scale(0.6); } to { opacity: 0; transform: scale(2.2); } }
+
+.st-alive .np2-state { color: #8fe3a5; }
+.st-suspect .np2-dot, .st-suspect .np2-dot.pulse::after { background: #ffc966; color: #ffc966; }
+.st-suspect .np2-state { color: #ffc966; }
+.st-down .np2-dot { background: #ff8a80; }
+.st-down .np2-state { color: #ff8a80; }
+.st-down .np2-name { color: #bbb; }
+.st-left, .st-idle, .st-connected { opacity: 0.6; }
+.st-left .np2-dot, .st-idle .np2-dot, .st-connected .np2-dot { background: #666; }
+
+@media (prefers-reduced-motion: reduce) {
+	.np2-dot.pulse::after { animation: none; }
+	.np2-devices li { transition: none; }
+}

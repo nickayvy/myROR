@@ -246,6 +246,10 @@ class AirPlaySource:
         self._wfd: int | None = None
         self._task: asyncio.Task | None = None
         self.error = ""
+        self._traffic = False
+        # set by the service when the sender has been silent too long while "playing"
+        # (shairport-sync died, or the phone walked out of range without pend/aend)
+        self.stale = False
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="nowplaying.airplay")
@@ -322,7 +326,17 @@ class AirPlaySource:
             return
         self.feed(chunk)
 
+    def traffic_seen(self) -> bool:
+        """True if metadata or stream bytes arrived since the last call (the sender's
+        heartbeat)."""
+        seen, self._traffic = self._traffic, False
+        return seen
+
     def feed(self, chunk: bytes) -> None:
+        self._traffic = True
+        if self.stale:
+            self.stale = False
+            self.on_change()
         changed = False
         for item in self.parser.feed(chunk):
             try:
@@ -347,7 +361,8 @@ class AirPlaySource:
 
     @property
     def active(self) -> bool:
-        return self.state.active and self.state.playback.state != "stopped"
+        return (self.state.active and self.state.playback.state != "stopped"
+                and not self.stale)
 
     @property
     def transport_label(self) -> str:
@@ -355,7 +370,13 @@ class AirPlaySource:
         return f"AirPlay 2 · {st.lower()}" if st else "AirPlay"
 
     async def sample(self) -> None:
+        before = self.sampler.total_bytes
         await self.sampler.sample(self.state.peer.address)
+        if self.sampler.total_bytes > before:
+            self._traffic = True
+            if self.stale:
+                self.stale = False
+                self.on_change()
 
     def stats(self) -> StreamStats:
         s = self.sampler.stats()

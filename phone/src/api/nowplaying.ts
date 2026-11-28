@@ -8,6 +8,7 @@
 // back so every client can see each subscriber's link in nowplaying.stats.clients.
 import { useEffect, useSyncExternalStore } from "react";
 import { api, post } from "./client";
+import type { DeviceHealth } from "./netmon";
 import { onWs, sendWs, subscribeTopic } from "./ws";
 
 export type PlayState = "playing" | "paused" | "stopped";
@@ -36,13 +37,6 @@ export interface NowPlaying {
   version: number;
   server_time_ms: number;
 }
-export interface ClientLink {
-  kind: string;
-  id: string;
-  rtt_ms: number | null;
-  offset_ms: number | null;
-  age_s: number;
-}
 export interface StreamStats {
   at_ms: number;
   transport: string;
@@ -62,7 +56,7 @@ export interface StreamStats {
   retrans: number | null;
   bytes_received: number | null;
   quality_events: string[];
-  clients: ClientLink[];
+  clients: DeviceHealth[];
   note: string;
 }
 export interface Impairment {

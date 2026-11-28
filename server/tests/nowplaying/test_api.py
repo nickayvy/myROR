@@ -102,7 +102,8 @@ def test_websocket_time_sync_and_report(tmp_path):
         ws.send_json({"type": "ping"})
         while ws.receive_json()["type"] != "pong":
             pass
-        links = app.state.services.nowplaying.client_links()
+        links = [d for d in app.state.services.netmon.registry.snapshot(0)
+                 if d.kind == "mirror"]
         assert links and links[0].rtt_ms == 1.5 and links[0].offset_ms is None
 
 

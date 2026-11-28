@@ -51,6 +51,7 @@ class Services:
     capture: Any = None
     presence: Any = None
     nowplaying: Any = None
+    netmon: Any = None
 
     # Names accepted in create_app(overrides=...)
     OVERRIDABLE = ("db", "storage", "spend", "llm", "hub", "hardware", "auth",

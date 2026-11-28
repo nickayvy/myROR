@@ -14,6 +14,7 @@ import {
 import { Banner, Loading, LoadError, Nav } from "../components/ui";
 import { toast } from "../lib/hooks";
 import { navigate } from "../lib/router";
+import { DeviceList } from "./Network";
 
 /** Re-render every `ms` while `on` (drives the progress bar from the local clock). */
 function useTicker(on: boolean, ms = 250): void {
@@ -358,7 +359,7 @@ function Lab({ lab, apply }: { lab: NonNullable<ReturnType<typeof useNowPlaying>
 function Links({ s, clock }: { s: StreamStats | null; clock: ReturnType<typeof useNowPlaying>["clock"] }) {
   return (
     <>
-      <div className="section-title">Clock sync &amp; subscribers</div>
+      <div className="section-title">Clock sync &amp; devices</div>
       <div className="card pad small np-clock">
         <div className="kv">
           <span className="muted">This phone ↔ mirror</span>
@@ -373,18 +374,8 @@ function Links({ s, clock }: { s: StreamStats | null; clock: ReturnType<typeof u
         </p>
       </div>
       {s && s.clients.length > 0 && (
-        <div className="list mt">
-          {s.clients.map((c) => (
-            <div className="list-row small" key={c.id}>
-              <span aria-hidden>{c.kind === "mirror" ? "🪞" : "📱"}</span>
-              <span className="grow">
-                {c.kind === "mirror" ? "Mirror" : "Phone"} <span className="tiny">{c.id}</span>
-              </span>
-              <span className="muted">
-                {c.rtt_ms == null ? "— RTT" : `${fmt(c.rtt_ms, 1)} ms RTT`} · {c.offset_ms == null ? "—" : `${fmt(c.offset_ms, 1)} ms`}
-              </span>
-            </div>
-          ))}
+        <div className="mt">
+          <DeviceList devices={s.clients} />
         </div>
       )}
     </>

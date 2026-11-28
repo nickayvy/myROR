@@ -15,8 +15,13 @@ Clients order `nowplaying.state` by `version` (a reconnect may deliver an older 
 after a newer event) and run the progress bar themselves from `playback` and their clock
 offset, so the server never sends per-second position updates.
 
-Each client's `time.sync` result (rtt, offset) is kept per connection and listed in
-`stats.clients`, so the phone can show every subscriber's link, not just its own.
+`stats.clients` lists every connected device's health from the network panel's
+heartbeat registry (netmon/), including its time.sync result (rtt, offset).
+
+The audio source is a device there too (id "source"): one beat per second in which media
+or metadata arrived, `idle` while paused. If an AirPlay sender stays silent while the card
+says "playing" (shairport-sync died, or the phone left without pend/aend), the detector
+marks it down and after STALE_AFTER_MS the card is hidden.
 """
 
 from __future__ import annotations
@@ -24,17 +29,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import time
 from typing import Any
 
+from netmon import get_netmon
 from nowplaying.artwork import ArtworkStore
-from nowplaying.model import ClientLink, NowPlaying, StreamStats, now_ms
+from nowplaying.model import NowPlaying, StreamStats, now_ms
 
 log = logging.getLogger(__name__)
 
 TOPIC = "nowplaying"
 STATS_INTERVAL_S = 1.0
-LINK_TTL_S = 120.0
+SOURCE_ID = "source"
+STALE_AFTER_MS = 20_000.0
 
 
 class NowPlayingService:
@@ -47,7 +53,6 @@ class NowPlayingService:
         self._dirty = False
         self._task: asyncio.Task | None = None
         self._flushes: set[asyncio.Task] = set()  # strong refs: the loop only keeps weak ones
-        self.links: dict[str, tuple[ClientLink, float]] = {}
         self.broadcasts = 0  # state events sent (tests)
 
     # -- lifecycle --------------------------------------------------------------
@@ -72,6 +77,8 @@ class NowPlayingService:
                 await self.source.stop()
             self.source = None
             return
+        name = "Stream lab" if self.mode == "sim" else "AirPlay sender"
+        self.registry.join(SOURCE_ID, "source", name, now_ms(), expected_ms=1000.0)
         self._task = asyncio.create_task(self._stats_loop(), name="nowplaying.stats")
         log.info("now playing: source=%s", self.mode)
 
@@ -86,6 +93,7 @@ class NowPlayingService:
         self._flushes.clear()
         if self.source is not None:
             await self.source.stop()
+            self.registry.end(SOURCE_ID, clean=True)
 
     # -- state ------------------------------------------------------------------
 
@@ -133,28 +141,31 @@ class NowPlayingService:
             return StreamStats(note="now playing is off")
         s = self.source.stats()
         s.at_ms = now_ms()
-        s.clients = self.client_links()
+        s.clients = self.registry.snapshot(now_ms())
         return s
 
-    # -- per-client links (time.sync) --------------------------------------------
+    @property
+    def registry(self):
+        return get_netmon(self.services).registry
 
-    def record_link(self, kind: str, client_id: str, rtt_ms: float | None,
-                    offset_ms: float | None) -> None:
-        self.links[client_id] = (ClientLink(kind=kind, id=client_id, rtt_ms=rtt_ms,
-                                            offset_ms=offset_ms), time.monotonic())
-
-    def forget_link(self, client_id: str) -> None:
-        self.links.pop(client_id, None)
-
-    def client_links(self) -> list[ClientLink]:
-        now = time.monotonic()
-        out = []
-        for cid, (link, t) in list(self.links.items()):
-            if now - t > LINK_TTL_S:
-                del self.links[cid]
-                continue
-            out.append(link.model_copy(update={"age_s": round(now - t, 1)}))
-        return sorted(out, key=lambda c: (c.kind, c.id))
+    def _source_heartbeat(self) -> None:
+        """Once a second: beat if traffic arrived, idle while paused, and hide an AirPlay
+        card whose sender has gone silent."""
+        src, reg = self.source, self.registry
+        playing = src.playback.state == "playing"
+        reg.set_idle(SOURCE_ID, not playing)
+        peer = src.peer().name if hasattr(src, "peer") else ""
+        if peer:
+            reg.rename(SOURCE_ID, peer)
+        if src.traffic_seen():
+            reg.beat(SOURCE_ID, now_ms())
+        if self.mode != "airplay" or not playing or getattr(src, "stale", False):
+            return
+        d = reg.devices.get(SOURCE_ID)
+        if d is not None and d.state == "down" and now_ms() - d.state_since_ms > STALE_AFTER_MS:
+            log.warning("now playing: AirPlay sender silent; hiding the card")
+            src.stale = True
+            self.changed()
 
     # -- loop ------------------------------------------------------------------
 
@@ -163,13 +174,13 @@ class NowPlayingService:
         while True:
             await asyncio.sleep(STATS_INTERVAL_S)
             try:
-                if hub.subscribers(TOPIC) == 0:
-                    continue
-                snap = self.snapshot()
-                if not snap.active:
-                    continue
-                if hasattr(self.source, "sample"):
+                # Sample while playing even with nobody watching: the stream's bytes are
+                # the AirPlay sender's heartbeat.
+                if hasattr(self.source, "sample") and self.source.playback.state == "playing":
                     await self.source.sample()
+                self._source_heartbeat()
+                if hub.subscribers(TOPIC) == 0 or not self.snapshot().active:
+                    continue
                 await hub.broadcast("nowplaying.stats", self.stats().model_dump(mode="json"),
                                     topic=TOPIC)
             except asyncio.CancelledError:

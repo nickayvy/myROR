@@ -214,6 +214,7 @@ class StreamLab:
         self.rtt_ms: float | None = None
         self._last_report: dict | None = None
         self._last_rr = None
+        self._traffic = False
         self._send_t: asyncio.DatagramTransport | None = None
         self._recv_t: asyncio.DatagramTransport | None = None
         self._recv_addr = None
@@ -425,6 +426,12 @@ class StreamLab:
                              playout=self.playback.state == "playing")
         self._last_sender_us = sent_us
         self._last_sender_arrival_us = _us()
+        self._traffic = True
+
+    def traffic_seen(self) -> bool:
+        """True if media arrived since the last call (the source's heartbeat)."""
+        seen, self._traffic = self._traffic, False
+        return seen
 
     async def _reporter(self) -> None:
         while True:

@@ -119,7 +119,8 @@ Module.register("MMM-Stylist", {
 			case "NP_STATE":
 				if (!p || !p.state) break;
 				// ignore older snapshots (a reconnect can deliver one after a newer event)
-				if (this.np && p.state.source === this.np.source && p.state.version < this.np.version) break;
+				// (a restarted server resets `version`, but its clock keeps moving)
+				if (this.np && p.state.source === this.np.source && p.state.version < this.np.version && p.state.server_time_ms <= this.np.server_time_ms) break;
 				this.np = p.state;
 				this.npOffset = p.offset || 0;
 				if (this.np.active && this.np.playback.state === "playing") this.setPresent(true);
@@ -316,7 +317,7 @@ Module.register("MMM-Stylist", {
 		const who = this.np.peer && this.np.peer.name ? this.esc(this.np.peer.name) : "Phone";
 		el.innerHTML = `
 			<div class="np-rate"><b>${n(s.bitrate_kbps)}</b> kbps${s.target_kbps ? ` <span class="np-dim">/ ${n(s.target_kbps)}</span>` : ""}</div>
-			${this.sparkline(s.history_kbps.slice(-40), s.target_kbps)}
+			${this.sparkline((s.history_kbps || []).slice(-40), s.target_kbps)}
 			<div class="np-kv">
 				<span>RTT <b>${n(s.rtt_ms, 1)}</b> ms</span>
 				<span class="${bad(s.jitter_ms, 20, 50)}">jitter <b>${n(s.jitter_ms, 1)}</b> ms</span>

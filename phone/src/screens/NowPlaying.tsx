@@ -25,6 +25,30 @@ function useTicker(on: boolean, ms = 250): void {
   }, [on, ms]);
 }
 
+/** Run `fn` after `ms` of quiet; `flush` runs it now. Covers assistive tech (VoiceOver, switch
+ * control) that changes a range input without any pointer-up or key-up event. */
+function useDebounced<A extends unknown[]>(fn: (...a: A) => void, ms = 450) {
+  const t = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cb = useRef(fn);
+  cb.current = fn;
+  useEffect(() => () => { if (t.current) clearTimeout(t.current); }, []);
+  const cancel = () => {
+    if (t.current) clearTimeout(t.current);
+    t.current = null;
+  };
+  return {
+    later: (...a: A) => {
+      cancel();
+      t.current = setTimeout(() => cb.current(...a), ms);
+    },
+    now: (...a: A) => {
+      cancel();
+      cb.current(...a);
+    },
+    cancel,
+  };
+}
+
 export function fmtTime(ms: number | null | undefined): string {
   if (ms == null || !isFinite(ms) || ms < 0) return "–:––";
   const s = Math.floor(ms / 1000);
@@ -80,13 +104,13 @@ function Transport({ np, busy, act }: { np: NP; busy: boolean; act: (c: Control)
   const playing = np.playback.state === "playing";
   return (
     <div className="np-transport" role="group" aria-label="Playback controls">
-      <button className="np-btn" aria-label="Previous track" disabled={busy} onClick={() => act("previous")}>
+      <button className="np-btn" aria-label="Previous track" aria-disabled={busy} onClick={() => !busy && act("previous")}>
         <span style={{ transform: "scaleX(-1)", display: "inline-flex" }}>{I.next}</span>
       </button>
-      <button className="np-btn np-btn-main" aria-label={playing ? "Pause" : "Play"} disabled={busy} onClick={() => act("toggle")}>
+      <button className="np-btn np-btn-main" aria-label={playing ? "Pause" : "Play"} aria-disabled={busy} onClick={() => !busy && act("toggle")}>
         {playing ? I.pause : I.play}
       </button>
-      <button className="np-btn" aria-label="Next track" disabled={busy} onClick={() => act("next")}>
+      <button className="np-btn" aria-label="Next track" aria-disabled={busy} onClick={() => !busy && act("next")}>
         {I.next}
       </button>
     </div>
@@ -96,12 +120,17 @@ function Transport({ np, busy, act }: { np: NP; busy: boolean; act: (c: Control)
 function Scrubber({ np, canSeek, onSeek }: { np: NP; canSeek: boolean; onSeek: (ms: number) => void }) {
   const dur = np.track.duration_ms ?? 0;
   const [drag, setDrag] = useState<number | null>(null);
-  const pos = drag ?? Math.min(positionAt(np.playback, serverNow()), dur || Infinity);
+  const live = Math.min(positionAt(np.playback, serverNow()), dur || Infinity);
+  const pos = drag ?? live;
   const pct = dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
-  const commit = () => {
-    if (drag !== null) onSeek(drag);
-    setDrag(null);
-  };
+  // Keep showing the dragged-to value until the server confirms (a new playback anchor), so
+  // the thumb does not snap back to the old position for a round trip.
+  const anchor = np.playback.anchor_ms;
+  useEffect(() => setDrag(null), [anchor, np.track.title]);
+  const seek = useDebounced((ms: number) => {
+    onSeek(ms);
+    setTimeout(() => setDrag(null), 2500); // fallback if the server never confirms
+  });
   return (
     <div className="np-scrub">
       <input
@@ -114,10 +143,14 @@ function Scrubber({ np, canSeek, onSeek }: { np: NP; canSeek: boolean; onSeek: (
         aria-label="Playback position"
         aria-valuetext={`${fmtTime(pos)} of ${fmtTime(dur)}`}
         style={{ ["--pct" as string]: `${pct}%` }}
-        onChange={(e) => setDrag(Number(e.target.value))}
-        onPointerUp={commit}
-        onKeyUp={commit}
-        onBlur={() => setDrag(null)}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          setDrag(v);
+          seek.later(v);
+        }}
+        onPointerUp={(e) => drag !== null && seek.now(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e) => e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End" || e.key.startsWith("Page") ? seek.now(Number((e.target as HTMLInputElement).value)) : undefined}
+        onPointerCancel={() => { seek.cancel(); setDrag(null); }}
       />
       <div className="np-times">
         <span>{fmtTime(pos)}</span>
@@ -149,10 +182,15 @@ function tone(v: number | null | undefined, warn: number, bad: number): Tone {
   return v >= bad ? "bad" : v >= warn ? "warn" : "ok";
 }
 
+const TONE_TEXT = { warn: "Elevated", bad: "Poor" } as const;
+
 function Stat({ label, value, unit, t, hint }: { label: string; value: string; unit?: string; t?: Tone; hint: string }) {
   return (
     <div className={`np-stat ${t ? `tone-${t}` : ""}`} title={hint}>
-      <div className="np-stat-label">{label}</div>
+      <div className="np-stat-label">
+        {label}
+        {t && t !== "ok" && <span className="np-stat-flag"> · {TONE_TEXT[t]}</span>}
+      </div>
       <div className="np-stat-value">
         {value}
         {unit && value !== "—" && <span className="np-stat-unit"> {unit}</span>}
@@ -222,13 +260,18 @@ function Slider({ label, unit, value, min, max, step, onChange }: { label: strin
   useEffect(() => {
     if (!editing.current) setV(value);
   }, [value]);
+  const commit = useDebounced((n: number) => {
+    editing.current = false;
+    onChange(n);
+  });
   const id = `lab-${label.replace(/\W+/g, "-").toLowerCase()}`;
+  const text = v === 0 && unit === "kbps" ? "unlimited" : `${v} ${unit}`;
   return (
     <div className="np-slider">
       <div className="row-between small">
         <label htmlFor={id}>{label}</label>
-        <span className="muted" aria-hidden>
-          {v === 0 && unit === "kbps" ? "unlimited" : `${v} ${unit}`}
+        <span className="muted np-slider-val" aria-hidden>
+          {text}
         </span>
       </div>
       <input
@@ -238,18 +281,18 @@ function Slider({ label, unit, value, min, max, step, onChange }: { label: strin
         max={max}
         step={step}
         value={v}
-        aria-valuetext={v === 0 && unit === "kbps" ? "unlimited" : `${v} ${unit}`}
+        aria-valuetext={text}
         onChange={(e) => {
           editing.current = true;
           setV(Number(e.target.value));
+          commit.later(Number(e.target.value));
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => editing.current && commit.now(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e) => editing.current && commit.now(Number((e.target as HTMLInputElement).value))}
+        onPointerCancel={() => {
+          commit.cancel();
           editing.current = false;
-          onChange(v);
-        }}
-        onKeyUp={() => {
-          editing.current = false;
-          onChange(v);
+          setV(value);
         }}
       />
     </div>
@@ -265,9 +308,22 @@ function Lab({ lab, apply }: { lab: NonNullable<ReturnType<typeof useNowPlaying>
         <p className="small muted" style={{ marginTop: 0 }}>
           The simulated stream crosses a real UDP socket through an emulated link. Make the link worse and watch the measurements and the bitrate react.
         </p>
-        <div className="segmented np-presets" role="radiogroup" aria-label="Link preset">
+        <div
+          className="segmented np-presets"
+          role="radiogroup"
+          aria-label="Link preset"
+          onKeyDown={(e) => {
+            const keys = Object.keys(lab.presets);
+            const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+            if (!d || !keys.length) return;
+            e.preventDefault();
+            const next = keys[(Math.max(0, keys.indexOf(lab.preset)) + d + keys.length) % keys.length];
+            apply({ preset: next });
+            (e.currentTarget.querySelector(`[data-p="${next}"]`) as HTMLElement | null)?.focus();
+          }}
+        >
           {Object.keys(lab.presets).map((p) => (
-            <button key={p} role="radio" aria-checked={lab.preset === p} className={lab.preset === p ? "on" : ""} onClick={() => apply({ preset: p })}>
+            <button key={p} data-p={p} role="radio" aria-checked={lab.preset === p} tabIndex={lab.preset === p || (!(lab.preset in lab.presets) && p === Object.keys(lab.presets)[0]) ? 0 : -1} className={lab.preset === p ? "on" : ""} onClick={() => apply({ preset: p })}>
               {PRESET_LABEL[p] ?? p}
             </button>
           ))}
@@ -276,7 +332,7 @@ function Lab({ lab, apply }: { lab: NonNullable<ReturnType<typeof useNowPlaying>
         <Slider label="Latency" unit="ms" value={imp.latency_ms} min={0} max={400} step={5} onChange={(v) => apply({ latency_ms: v })} />
         <Slider label="Jitter" unit="ms" value={imp.jitter_ms} min={0} max={150} step={1} onChange={(v) => apply({ jitter_ms: v })} />
         <Slider label="Bandwidth cap" unit="kbps" value={imp.bandwidth_kbps} min={0} max={500} step={10} onChange={(v) => apply({ bandwidth_kbps: v })} />
-        <label className="row small" style={{ marginTop: 8 }}>
+        <label className="row small np-check">
           <input type="checkbox" checked={imp.burst} onChange={(e) => apply({ burst: e.target.checked })} />
           Bursty loss (Gilbert-Elliott)
         </label>
@@ -296,10 +352,10 @@ function Links({ s, clock }: { s: StreamStats | null; clock: ReturnType<typeof u
         <div className="kv">
           <span className="muted">This phone ↔ mirror</span>
           <span>
-            RTT {fmt(clock.rtt_ms, 1)} ms · offset {clock.offset_ms == null ? "—" : `${clock.offset_ms >= 0 ? "+" : ""}${fmt(clock.offset_ms, 1)}`} ms
+            RTT {clock.rtt_ms == null ? "—" : `${fmt(clock.rtt_ms, 1)} ms`} · offset {clock.offset_ms == null ? "—" : `${clock.offset_ms >= 0 ? "+" : ""}${fmt(clock.offset_ms, 1)}`} ms
           </span>
           <span className="muted">Event delivery</span>
-          <span>{fmt(clock.delivery_ms, 1)} ms server → screen</span>
+          <span>{clock.delivery_ms == null ? "—" : `${fmt(clock.delivery_ms, 1)} ms`} server → screen</span>
         </div>
         <p className="tiny" style={{ marginBottom: 0 }}>
           NTP-style: the lowest-RTT of the last {clock.samples || 0} probes sets the offset, so the progress bar here runs on the mirror&apos;s clock.
@@ -314,7 +370,7 @@ function Links({ s, clock }: { s: StreamStats | null; clock: ReturnType<typeof u
                 {c.kind === "mirror" ? "Mirror" : "Phone"} <span className="tiny">{c.id}</span>
               </span>
               <span className="muted">
-                {fmt(c.rtt_ms, 1)} ms RTT · {c.offset_ms == null ? "—" : `${fmt(c.offset_ms, 1)} ms`}
+                {c.rtt_ms == null ? "— RTT" : `${fmt(c.rtt_ms, 1)} ms RTT`} · {c.offset_ms == null ? "—" : `${fmt(c.offset_ms, 1)} ms`}
               </span>
             </div>
           ))}
@@ -407,14 +463,14 @@ export function MiniPlayer() {
   const dur = np.track.duration_ms ?? 0;
   const pct = dur > 0 ? Math.min(100, (positionAt(np.playback, serverNow()) / dur) * 100) : 0;
   return (
-    <button className="card np-mini" onClick={() => navigate("/nowplaying")} aria-label={`Now playing: ${np.track.title} by ${np.track.artist}. Open player`}>
+    <button className="card np-mini" onClick={() => navigate("/nowplaying")} aria-label={`${np.playback.state === "playing" ? "Now playing" : "Paused"}: ${np.track.title || "Unknown title"}${np.track.artist ? ` by ${np.track.artist}` : ""}. Open player`}>
       <Artwork url={np.track.artwork_url} title={np.track.title} size={44} />
       <span className="grow" style={{ minWidth: 0, textAlign: "left" }}>
         <span className="ellipsis" style={{ display: "block", fontWeight: 600 }}>
           {np.track.title || "Unknown title"}
         </span>
         <span className="ellipsis small muted" style={{ display: "block" }}>
-          {np.track.artist} · on the mirror
+          {np.track.artist ? `${np.track.artist} · ` : ""}on the mirror
         </span>
       </span>
       <span className="tiny" aria-hidden>

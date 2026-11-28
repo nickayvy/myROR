@@ -111,7 +111,9 @@ function set(patch: Partial<Snapshot>) {
 }
 
 function acceptState(s: NowPlaying) {
-  if (snap.state && s.version < snap.state.version && s.source === snap.state.source) return; // stale
+  // Stale = lower version AND older server clock; a restarted server resets `version` to 1
+  // but its clock keeps moving, so its first state must not be dropped for ever.
+  if (snap.state && s.version < snap.state.version && s.source === snap.state.source && s.server_time_ms <= snap.state.server_time_ms) return;
   set({ state: s });
 }
 

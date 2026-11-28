@@ -158,3 +158,21 @@
 .np-kv .warn b { color: #ffc966; }
 .np-kv .bad b { color: #ff8a80; }
 .np-route { grid-column: 1 / -1; font-size: 18px; color: #6f6f6f; }
+
+/* now playing: legibility + stability fixes (viewed from 1-2 m; keep text steady, no jumps) */
+.stylist-np.paused { opacity: 0.8; }
+.stylist-np.paused .np-art, .stylist-np.paused .np-bar { opacity: 0.55; }
+.np-artist { color: #b5b5b5; min-height: 1.2em; }
+.np-times { font-size: 24px; color: #a0a0a0; }
+.np-times span { min-width: 90px; }
+.np-times .np-state { flex: 1; text-align: center; color: #d0d0d0; letter-spacing: 0.06em; text-transform: uppercase; }
+.np-times .np-left { text-align: right; }
+.np-stats { font-size: 26px; color: #b0b0b0; grid-template-columns: 210px 1fr; }
+.np-rate b { display: inline-block; min-width: 3ch; text-align: right; }
+.np-dim { color: #8c8c8c; }
+.np-kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; }
+.np-kv span { white-space: nowrap; }
+.np-kv .warn::after, .np-kv .bad::after { content: " ▲"; font-size: 0.7em; }
+.np-kv .bad::after { content: " ▲▲"; }
+.np-route { font-size: 22px; color: #909090; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .stylist-np, .np-bar span { transition: none; } }

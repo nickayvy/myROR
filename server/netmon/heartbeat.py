@@ -22,6 +22,7 @@ old clients are not falsely reported down.
 from __future__ import annotations
 
 import math
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -32,6 +33,13 @@ DOWN_PHI = 8.0
 LEFT_TTL_MS = 15_000.0
 DOWN_TTL_MS = 60_000.0
 LN10 = math.log(10.0)
+
+
+def mono_ms() -> float:
+    """The registry's clock. Monotonic on purpose: a Pi without an RTC steps its wall clock
+    by years when NTP first syncs, which as a heartbeat gap would mark every device down and
+    then poison the learned rhythm."""
+    return time.monotonic() * 1000.0
 
 
 class PhiAccrual:
@@ -116,6 +124,8 @@ class HeartbeatRegistry:
             return
         if d.detector is None:
             d.detector = PhiAccrual(d.expected_ms)
+        if d.idle:
+            d.detector.last_ms = None  # a beat while idle: the quiet gap is not an interval
         d.detector.heartbeat(now_ms)
         d.beats += 1
 
@@ -132,13 +142,25 @@ class HeartbeatRegistry:
         if d is not None and name:
             d.name = name
 
-    def set_idle(self, id_: str, idle: bool) -> None:
+    def set_idle(self, id_: str, idle: bool, now_ms: float | None = None) -> None:
         d = self.devices.get(id_)
         if d is not None and d.idle != idle:
             d.idle = idle
-            if not idle and d.detector is not None:
-                # silence while idle was expected; restart the clock instead of judging it
+            if not idle and now_ms is not None:
+                # Silence while idle was expected: restart the clock from now instead of
+                # judging it. Starting it (rather than clearing it) means a device that
+                # never beats again after resuming still goes suspect and then down.
+                if d.detector is None:
+                    d.detector = PhiAccrual(d.expected_ms)
+                d.detector.last_ms = now_ms
+            elif not idle and d.detector is not None:
                 d.detector.last_ms = None
+
+    def unjudge(self, id_: str) -> None:
+        """Stop judging a device (it is shown `connected`): its liveness can't be observed."""
+        d = self.devices.get(id_)
+        if d is not None:
+            d.detector = None
 
     def end(self, id_: str, clean: bool) -> None:
         """The connection is gone. A clean close is `left`; anything else keeps whatever

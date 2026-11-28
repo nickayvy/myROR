@@ -80,3 +80,40 @@ def test_sampler_rates_history_and_gap(tmp_path):
 def test_sampler_missing_proc(tmp_path):
     s = IfSampler(tmp_path)
     assert s.sample(1) is None and "not readable" in s.note
+
+
+def test_reset_on_64bit_kernel_is_not_a_wrap():
+    # interface re-created while its old counter was well below 4 GiB: not a 4 GiB spike
+    assert delta(500, 1_000_000) == 500
+    assert delta(10, U32 - 90) == 100  # a real wrap is still a wrap
+
+
+def test_history_is_safe_to_read_while_sampling(tmp_path):
+    import threading
+    import time
+
+    proc = FakeProc(tmp_path)
+    t = [0.0]
+    s = IfSampler(tmp_path, clock=lambda: t[0])
+    proc.set(0, 0)
+    s.sample(0)
+    stop = threading.Event()
+    errors = []
+
+    def reader():
+        while not stop.is_set():
+            try:
+                s.history_list()
+                time.sleep(0)
+            except RuntimeError as e:  # deque mutated during iteration
+                errors.append(e)
+
+    th = threading.Thread(target=reader)
+    th.start()
+    for i in range(1, 300):
+        t[0] += 0.001
+        proc.set(i * 100, i * 10)
+        s.sample(i)
+    stop.set()
+    th.join()
+    assert not errors

@@ -112,3 +112,31 @@ def test_snapshot_fields():
     assert h.beats == 3 and h.last_heard_ms == 500
     assert h.rtt_ms == 3.5 and h.offset_ms == -1.0
     assert h.interval_ms is not None and h.phi is not None and h.phi < 1
+
+
+def test_set_idle_resume_without_beats_still_goes_down():
+    reg = HeartbeatRegistry()
+    reg.join("s", "source", "Src", 0.0, expected_ms=1000.0)
+    reg.set_idle("s", True, 0.0)
+    assert reg.snapshot(5000.0)[0].state == "idle"
+    reg.set_idle("s", False, 5000.0)  # playback resumed, but the sender never beats again
+    assert reg.snapshot(5100.0)[0].state == "alive"
+    assert reg.snapshot(5000.0 + 20_000.0)[0].state == "down"
+
+
+def test_beat_while_idle_does_not_record_the_quiet_gap():
+    reg = HeartbeatRegistry()
+    reg.join("s", "source", "Src", 0.0, expected_ms=1000.0)
+    for t in (1000.0, 2000.0, 3000.0):
+        reg.beat("s", t)
+    reg.set_idle("s", True, 3000.0)
+    reg.beat("s", 600_000.0)  # a stray beat after ten idle minutes
+    assert reg.devices["s"].detector.mean < 1500.0
+
+
+def test_unjudge_shows_connected():
+    reg = HeartbeatRegistry()
+    reg.join("s", "source", "Src", 0.0, expected_ms=1000.0)
+    reg.beat("s", 100.0)
+    reg.unjudge("s")
+    assert reg.snapshot(60_000.0)[0].state == "connected"

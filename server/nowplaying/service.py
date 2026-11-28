@@ -32,6 +32,7 @@ import logging
 from typing import Any
 
 from netmon import get_netmon
+from netmon.heartbeat import mono_ms
 from nowplaying.artwork import ArtworkStore
 from nowplaying.model import NowPlaying, StreamStats, now_ms
 
@@ -78,7 +79,7 @@ class NowPlayingService:
             self.source = None
             return
         name = "Stream lab" if self.mode == "sim" else "AirPlay sender"
-        self.registry.join(SOURCE_ID, "source", name, now_ms(), expected_ms=1000.0)
+        self.registry.join(SOURCE_ID, "source", name, mono_ms(), expected_ms=1000.0)
         self._task = asyncio.create_task(self._stats_loop(), name="nowplaying.stats")
         log.info("now playing: source=%s", self.mode)
 
@@ -141,7 +142,7 @@ class NowPlayingService:
             return StreamStats(note="now playing is off")
         s = self.source.stats()
         s.at_ms = now_ms()
-        s.clients = self.registry.snapshot(now_ms())
+        s.clients = self.registry.snapshot(mono_ms())
         return s
 
     @property
@@ -153,16 +154,23 @@ class NowPlayingService:
         card whose sender has gone silent."""
         src, reg = self.source, self.registry
         playing = src.playback.state == "playing"
-        reg.set_idle(SOURCE_ID, not playing)
+        now = mono_ms()
+        reg.set_idle(SOURCE_ID, not playing, now)
         peer = src.peer().name if hasattr(src, "peer") else ""
         if peer:
             reg.rename(SOURCE_ID, peer)
-        if src.traffic_seen():
-            reg.beat(SOURCE_ID, now_ms())
+        seen = src.traffic_seen()
+        if not getattr(src, "observes_traffic", True):
+            # Metadata only (no `ss`, or no peer address yet): a long song is silent, so
+            # silence proves nothing. Don't judge, and never hide the card.
+            reg.unjudge(SOURCE_ID)
+            return
+        if seen:
+            reg.beat(SOURCE_ID, now)
         if self.mode != "airplay" or not playing or getattr(src, "stale", False):
             return
         d = reg.devices.get(SOURCE_ID)
-        if d is not None and d.state == "down" and now_ms() - d.state_since_ms > STALE_AFTER_MS:
+        if d is not None and d.state == "down" and now - d.state_since_ms > STALE_AFTER_MS:
             log.warning("now playing: AirPlay sender silent; hiding the card")
             src.stale = True
             self.changed()

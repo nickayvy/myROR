@@ -330,3 +330,29 @@ def test_websocket_non_string_token_is_rejected_cleanly(tmp_path):
         ws.send_json({"type": "auth", "token": 12345})
         with pytest.raises(Exception):  # noqa: B017, PT011
             ws.receive_json()
+
+
+async def test_airplay_not_hidden_when_traffic_cannot_be_observed(tmp_path, monkeypatch):
+    """No `ss` (metadata only): a long song with no metadata must not be judged down and
+    the card must not be hidden."""
+    from types import SimpleNamespace
+
+    from netmon.heartbeat import mono_ms
+    from nowplaying import service as svc_mod
+    from nowplaying.service import SOURCE_ID, NowPlayingService
+
+    hub = SimpleNamespace(subscribers=lambda t: 0)
+    svc = NowPlayingService(SimpleNamespace(hub=hub, settings=None), "off")
+    src = AirPlaySource(tmp_path / "p", ArtworkStore(), lambda: None)
+    src.sampler.ss = None
+    src.state.playback.state = "playing"
+    svc.source, svc.mode = src, "airplay"
+    svc.registry.join(SOURCE_ID, "source", "AirPlay sender", mono_ms(), expected_ms=1000.0)
+    assert src.observes_traffic is False
+    for _ in range(3):
+        svc._source_heartbeat()
+    d = svc.registry.devices[SOURCE_ID]
+    d.state, d.state_since_ms = "down", mono_ms() - svc_mod.STALE_AFTER_MS - 1
+    svc._source_heartbeat()
+    assert src.stale is False
+    assert svc.registry.snapshot(mono_ms() + 60_000)[0].state == "connected"

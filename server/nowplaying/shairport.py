@@ -34,6 +34,7 @@ import re
 import stat
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 
 from nowplaying.artwork import ArtworkStore
@@ -325,6 +326,17 @@ class AirPlaySource:
                 done.set_exception(OSError("metadata pipe closed"))
             return
         self.feed(chunk)
+
+    @property
+    def observes_traffic(self) -> bool:
+        """True when stream bytes can be counted (`ss` installed, peer address known), so a
+        silent sender is evidence of trouble. Otherwise only metadata beats, which a long
+        song does not produce."""
+        try:
+            ip_address(self.state.peer.address)
+        except ValueError:
+            return False
+        return bool(self.sampler.ss)
 
     def traffic_seen(self) -> bool:
         """True if metadata or stream bytes arrived since the last call (the sender's

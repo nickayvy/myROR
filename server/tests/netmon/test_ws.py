@@ -5,6 +5,7 @@ import time
 from fastapi.testclient import TestClient
 
 from mirror_api.app import create_app
+from netmon.heartbeat import mono_ms
 from tests.conftest import LOCAL_CLIENT
 from tests.nowplaying.test_api import make_settings
 
@@ -16,7 +17,8 @@ def recv_until(ws, type_):
             return m
 
 
-def test_heartbeat_ack_and_registry(tmp_path):
+def test_heartbeat_ack_and_registry(tmp_path, monkeypatch):
+    monkeypatch.setattr("mirror_api.routers.ws.MIN_HEARTBEAT_GAP_MS", 0.0)
     app = create_app(make_settings(tmp_path))
     with TestClient(app, client=LOCAL_CLIENT) as tc:
         with tc.websocket_connect("/ws") as ws:
@@ -28,11 +30,11 @@ def test_heartbeat_ack_and_registry(tmp_path):
             ack = recv_until(ws, "heartbeat.ack")["data"]
             assert ack["seq"] is None and ack["t"] is None
             reg = app.state.services.netmon.registry
-            mine = [d for d in reg.snapshot(time.time() * 1000) if d.name == "NetPulse"]
+            mine = [d for d in reg.snapshot(mono_ms()) if d.name == "NetPulse"]
             assert mine and mine[0].state == "alive" and mine[0].beats == 2
             link_id = mine[0].id
         # clean close: left
-        app.state.services.netmon.registry.evaluate(time.time() * 1000)
+        app.state.services.netmon.registry.evaluate(mono_ms())
         assert reg.devices[link_id].ended == "left"
 
 
@@ -67,3 +69,25 @@ def test_unsubscribed_get_no_netmon_events(tmp_path):
         time.sleep(2.2)
         ws.send_json({"type": "ping"})
         assert ws.receive_json()["type"] == "pong"
+
+
+def test_heartbeat_flood_is_not_learned(tmp_path):
+    app = create_app(make_settings(tmp_path))
+    with TestClient(app, client=LOCAL_CLIENT) as tc, tc.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        for i in range(50):
+            ws.send_json({"type": "heartbeat", "seq": i, "t": 1.0})
+        ws.send_json({"type": "ping"})
+        types = []
+        while not types or types[-1] != "pong":
+            types.append(ws.receive_json()["type"])
+        assert types.count("heartbeat.ack") == 50  # still answered
+        mine = [d for d in app.state.services.netmon.registry.devices.values()
+                if d.kind == "mirror"]
+        assert mine[0].beats == 1
+
+
+def test_js_close_without_code_is_a_clean_leave():
+    from mirror_api.routers.ws import CLEAN_CLOSE
+
+    assert 1005 in CLEAN_CLOSE and 1000 in CLEAN_CLOSE and 1001 in CLEAN_CLOSE

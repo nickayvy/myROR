@@ -31,6 +31,7 @@ from mirror_api.auth import AuthUnavailable
 from mirror_api.deps import is_local
 from mirror_api.ws import WsClient
 from netmon import get_netmon
+from netmon.heartbeat import mono_ms
 from nowplaying import get_service
 from nowplaying.model import now_ms
 
@@ -38,7 +39,8 @@ AUTH = "none"
 router = APIRouter(tags=["ws"])
 AUTH_TIMEOUT_S = 5.0
 TOPICS = {"nowplaying", "netmon"}
-CLEAN_CLOSE = {1000, 1001}
+CLEAN_CLOSE = {1000, 1001, 1005}  # 1005: JS `ws.close()` with no code
+MIN_HEARTBEAT_GAP_MS = 250.0
 
 
 @router.websocket("/ws")
@@ -67,7 +69,8 @@ async def websocket(ws: WebSocket) -> None:
     await hub.send(client, "hello", {"kind": client.kind})
     netmon = get_netmon(services)
     link_id = netmon.new_id(client.kind, client.device_id)
-    netmon.registry.join(link_id, client.kind, name, now_ms())
+    netmon.registry.join(link_id, client.kind, name, mono_ms())
+    last_hb = 0.0
     clean = False
     try:
         while True:
@@ -75,7 +78,10 @@ async def websocket(ws: WebSocket) -> None:
             t1 = now_ms()
             kind = msg.get("type") if isinstance(msg, dict) else None
             if kind == "heartbeat":
-                netmon.registry.beat(link_id, t1)
+                hb_t = mono_ms()
+                if hb_t - last_hb >= MIN_HEARTBEAT_GAP_MS:  # a client sends one every 2 s
+                    last_hb = hb_t  # a flood must not teach the detector a 1 ms rhythm
+                    netmon.registry.beat(link_id, hb_t)
                 label = msg.get("name")
                 if client.kind == "mirror" and isinstance(label, str):
                     netmon.registry.rename(link_id, label.strip()[:40])

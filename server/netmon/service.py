@@ -25,7 +25,7 @@ import logging
 import time
 from typing import Any
 
-from netmon.heartbeat import HeartbeatRegistry
+from netmon.heartbeat import HeartbeatRegistry, mono_ms
 from netmon.ifstats import IfSampler
 from netmon.model import NetSnapshot
 
@@ -67,11 +67,11 @@ class NetMonService:
     def snapshot(self) -> NetSnapshot:
         t = now_ms()
         return NetSnapshot(iface=self.sampler.iface,
-                           history=[s for s in self.sampler.history if t - s.t <= 125_000],
-                           devices=self.registry.snapshot(t), note=self.sampler.note)
+                           history=[s for s in self.sampler.history_list() if t - s.t <= 125_000],
+                           devices=self.registry.snapshot(mono_ms()), note=self.sampler.note)
 
     def devices_json(self) -> list[dict]:
-        return [d.model_dump(mode="json") for d in self.registry.snapshot(now_ms())]
+        return [d.model_dump(mode="json") for d in self.registry.snapshot(mono_ms())]
 
     async def _loop(self) -> None:
         hub = self.services.hub
@@ -79,7 +79,7 @@ class NetMonService:
             await asyncio.sleep(TICK_S)
             try:
                 t = now_ms()
-                changed = self.registry.evaluate(t)
+                changed = self.registry.evaluate(mono_ms())
                 watching = hub.subscribers(TOPIC) > 0
                 if tick % SAMPLE_EVERY == 0:
                     if not watching:

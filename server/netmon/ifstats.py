@@ -11,6 +11,7 @@ fits in 32 bits, and as a counter reset (interface re-created) otherwise.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -92,12 +93,17 @@ def parse_wireless(text: str) -> dict[str, WifiInfo]:
     return out
 
 
+WRAP_WINDOW = 1 << 30  # a real 32-bit wrap leaves the old value within this of 2^32
+
+
 def delta(new: int, old: int) -> int:
     if new >= old:
         return new - old
-    if old < U32:
-        return new + U32 - old  # 32-bit wrap
-    return new  # counters reset (interface went down and came back)
+    if U32 - WRAP_WINDOW <= old < U32:
+        return new + U32 - old  # 32-bit wrap: the old value was close to the top
+    # Counters reset (interface re-created). On a 64-bit kernel a counter below 4 GiB
+    # that goes down is a reset too, not a wrap, or it would show a multi-Gbit spike.
+    return new
 
 
 class IfSampler:
@@ -107,6 +113,7 @@ class IfSampler:
         self._prev: dict[str, Counters] | None = None
         self._prev_t: float | None = None
         self.history: deque[NetSample] = deque(maxlen=HISTORY_LEN)
+        self._hist_lock = threading.Lock()  # sample() runs in a worker thread
         self.iface: str | None = None
         self.note = ""
 
@@ -115,6 +122,10 @@ class IfSampler:
             return (self.proc / "net" / name).read_text()
         except OSError:
             return ""
+
+    def history_list(self) -> list[NetSample]:
+        with self._hist_lock:
+            return list(self.history)
 
     def reset(self) -> None:
         self._prev = None
@@ -155,6 +166,7 @@ class IfSampler:
             errors=errors,
             wifi=parse_wireless(self._read("wireless")).get(iface),
         )
-        self.history.append(s)
+        with self._hist_lock:
+            self.history.append(s)
         self.note = ""
         return s

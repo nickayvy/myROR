@@ -89,6 +89,11 @@ class Settings(BaseSettings):
 
     hardware: Literal["mock", "pi"] = "mock"
 
+    # Base URL the pairing QR points phones at, e.g. the Pi's Tailscale name
+    # "https://mirror.tail1234.ts.net". Empty: this machine's LAN address and port. Use the
+    # same address at home and away: the phone app's token is stored per address.
+    phone_base_url: str = ""
+
     # FACE_BLUR=on|off (default off, U37). On: photos.storage_key is the blurred copy
     # and photos.original_key the original. Off: storage_key is the original,
     # face_blurred=false, original_key null.
@@ -129,6 +134,14 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_is_none(cls, v):
         return None if v == "" else v
+
+    @field_validator("phone_base_url")
+    @classmethod
+    def _check_base_url(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        if v and not re.match(r"^https?://[^/\s?#]+$", v):
+            raise ValueError("PHONE_BASE_URL must look like http(s)://host[:port], no path")
+        return v
 
     @field_validator("precompute_time")
     @classmethod

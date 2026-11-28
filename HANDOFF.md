@@ -125,6 +125,12 @@ The user asked for "something that showcases networking skills" as its own modul
 - Every WebSocket client now heartbeats every 2 s (`heartbeat` / `heartbeat.ack`). The Now Playing device list uses the same registry. The stale-AirPlay gap is closed: the card is hidden after the sender has been down for 20 s while "playing".
 - [UNTESTED] on the Pi: `/proc/net/wireless` values from its Wi-Fi driver; the CPU cost of the 30 fps canvas (set `smooth: false` if needed).
 
+### Remote access and Vercel (decided 2026-11-28)
+
+- **[USER] U38: the phone app should also work away from home, via Tailscale.** This extends U27: the API stays on the Pi with nothing public. Setup is in `ops/pi/tailscale.md` (`tailscale serve` for HTTPS on the tailnet; `PHONE_BASE_URL` makes the pairing QR use the Tailscale name, so one address works at home and away).
+- A loopback request that carries proxy headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `Tailscale-User-*`) is no longer treated as the mirror (`mirror_api/deps.py`). This keeps HANDOFF A8 safe behind `tailscale serve`, which relays from 127.0.0.1.
+- **[USER] U39: the backend is not deployed to Vercel.** The Vercel project `server` (auto-created from this repo, failing on every push) has git deployments turned off by `server/vercel.json`. Delete it in the Vercel dashboard if it is not wanted at all. The 3D model site `my-ror-mirror-model` is unaffected.
+
 ### Still needed from the user
 
 fal key, Anthropic API key, three calendar iCal links, weather location and timezone, Reminders list names (Q13), the Pi's SSH address and username, the hardware answers Q3–Q7 and Q15, and Q16 (a speaker for AirPlay).

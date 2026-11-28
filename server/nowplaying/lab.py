@@ -50,11 +50,20 @@ MEDIA = struct.Struct("!HIQB")
 # echoed sender time µs u64, delay since that packet arrived µs u32
 REPORT = struct.Struct("!fIffQI")
 REPORT_INTERVAL_S = 1.0
+CLEAN_REPORTS_TO_STEP_UP = 8
+RESUME_HOLD_S = 1.5
+PROBE_BACKOFF_MAX = 64  # clean reports required after a failed probe (doubles each time)
 QUEUE_LIMIT_S = 0.4  # bandwidth-cap queue; packets that would wait longer are dropped
 
 
 def _us() -> int:
     return int(time.monotonic() * 1_000_000)
+
+
+def _mono_ms() -> float:
+    # The receiver measures on the monotonic clock: a wall-clock step (NTP) in the middle of
+    # a stream must not show up as a jitter spike or a stall.
+    return time.monotonic() * 1000.0
 
 
 @dataclass
@@ -197,6 +206,8 @@ class StreamLab:
         self.tier = len(TIERS_KBPS) - 1
         self.autoplay = autoplay
         self._clean_reports = 0
+        self._clean_needed = CLEAN_REPORTS_TO_STEP_UP
+        self._last_step_up = -1e9
         self._hold_until = 0.0
         self.history: deque[float] = deque(maxlen=HISTORY_LEN)
         self.events: deque[str] = deque(maxlen=6)
@@ -224,15 +235,25 @@ class StreamLab:
 
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
-        self._recv_t, _ = await loop.create_datagram_endpoint(
-            lambda: _Recv(self._on_media), local_addr=("127.0.0.1", 0), family=socket.AF_INET)
-        self._send_t, _ = await loop.create_datagram_endpoint(
-            lambda: _Recv(self._on_report), local_addr=("127.0.0.1", 0), family=socket.AF_INET)
+        try:
+            self._recv_t, _ = await loop.create_datagram_endpoint(
+                lambda: _Recv(self._on_media), local_addr=("127.0.0.1", 0),
+                family=socket.AF_INET)
+            self._send_t, _ = await loop.create_datagram_endpoint(
+                lambda: _Recv(self._on_report), local_addr=("127.0.0.1", 0),
+                family=socket.AF_INET)
+        except BaseException:
+            for tr in (self._send_t, self._recv_t):
+                if tr is not None:
+                    tr.close()
+            self._send_t = self._recv_t = None
+            raise
         self._recv_addr = self._recv_t.get_extra_info("sockname")
         self._send_addr = self._send_t.get_extra_info("sockname")
         self._load(0)
         if self.autoplay:
             self.play()
+            self._hold_until = 0.0  # a fresh stream has no half-empty window to forgive
         self._tasks = [asyncio.create_task(self._sender(), name="nowplaying.lab.sender"),
                        asyncio.create_task(self._reporter(), name="nowplaying.lab.reporter")]
 
@@ -266,6 +287,10 @@ class StreamLab:
             return
         self.playback = Playback(state="playing", position_ms=self.playback.position_ms,
                                  anchor_ms=now_ms())
+        # The first reports after (re)starting describe a half-empty window and a buffer
+        # that is still pre-rolling, not the link: don't adapt on them.
+        self._hold_until = max(self._hold_until, time.monotonic() + RESUME_HOLD_S)
+        self._clean_reports = 0
         self.on_change()
 
     def pause(self) -> None:
@@ -314,6 +339,7 @@ class StreamLab:
             setattr(self.imp, k, v)
         match = [name for name, p in PRESETS.items() if asdict(p) == asdict(self.imp)]
         self.preset = match[0] if match else "custom"
+        self._clean_needed = CLEAN_REPORTS_TO_STEP_UP  # the link changed: probe afresh
         return self.imp
 
     # -- sender -----------------------------------------------------------------
@@ -328,17 +354,20 @@ class StreamLab:
                 nxt = loop.time()
             elif delay > 0:
                 await asyncio.sleep(delay)
-            self._tick_track_end()
-            if self.playback.state != "playing" or self._send_t is None:
-                continue
-            kbps = TIERS_KBPS[self.tier]
-            payload = int(kbps * 1000 / 8 * FRAME_MS / 1000)
-            now_us = _us()
-            rtp = ((now_us - self._t0_us) * CLOCK_RATE // 1_000_000) & 0xFFFFFFFF
-            head = MEDIA.pack(self._seq & 0xFFFF, rtp, now_us, self.tier)
-            self._seq += 1
-            self.down.submit(self._send_t, head + bytes(max(0, payload - MEDIA.size)),
-                             self._recv_addr)
+            try:
+                self._tick_track_end()
+                if self.playback.state != "playing" or self._send_t is None:
+                    continue
+                kbps = TIERS_KBPS[self.tier]
+                payload = int(kbps * 1000 / 8 * FRAME_MS / 1000)
+                now_us = _us()
+                rtp = ((now_us - self._t0_us) * CLOCK_RATE // 1_000_000) & 0xFFFFFFFF
+                head = MEDIA.pack(self._seq & 0xFFFF, rtp, now_us, self.tier)
+                self._seq += 1
+                self.down.submit(self._send_t, head + bytes(max(0, payload - MEDIA.size)),
+                                 self._recv_addr)
+            except Exception:  # noqa: BLE001 - one bad frame must not silence the stream
+                log.exception("stream lab sender")
 
     def _on_report(self, data: bytes, _addr) -> None:
         if len(data) < REPORT.size:
@@ -364,15 +393,22 @@ class StreamLab:
             reason = f"throughput {rate:.0f} kbps"
         if reason and now >= self._hold_until:
             self._clean_reports = 0
+            if now - self._last_step_up < 20.0:
+                # the last step up did not hold: the next probe waits twice as long, or a
+                # link that can't carry the next tier would flap every ~10 s
+                self._clean_needed = min(self._clean_needed * 2, PROBE_BACKOFF_MAX)
             if self.tier > 0:
                 self.tier -= 1
                 self._note(f"{target}→{TIERS_KBPS[self.tier]} kbps · {reason}")
             self._hold_until = now + 3.0
         elif not reason:
             self._clean_reports += 1
-            if self._clean_reports >= 8 and self.tier < len(TIERS_KBPS) - 1:
+            if now - self._last_step_up > 20.0:
+                self._clean_needed = CLEAN_REPORTS_TO_STEP_UP  # the last probe held
+            if self._clean_reports >= self._clean_needed and self.tier < len(TIERS_KBPS) - 1:
                 self.tier += 1
                 self._clean_reports = 0
+                self._last_step_up = now
                 self._note(f"{target}→{TIERS_KBPS[self.tier]} kbps · link clean")
 
     def _note(self, text: str) -> None:
@@ -384,25 +420,32 @@ class StreamLab:
         if len(data) < MEDIA.size:
             return
         seq, rtp, sent_us, _tier = MEDIA.unpack_from(data)
-        self.meter.on_packet(seq, rtp, len(data), now_ms())
+        # stragglers still in flight after a pause count for loss but not for playout
+        self.meter.on_packet(seq, rtp, len(data), _mono_ms(),
+                             playout=self.playback.state == "playing")
         self._last_sender_us = sent_us
         self._last_sender_arrival_us = _us()
 
     async def _reporter(self) -> None:
         while True:
             await asyncio.sleep(REPORT_INTERVAL_S)
-            t = now_ms()
-            rep = self.meter.report(t)
-            self.history.append(round(rep.bitrate_kbps, 1))
-            self._last_rr = rep
-            if self.playback.state != "playing" or self._recv_t is None:
-                continue
-            dlsr = (_us() - self._last_sender_arrival_us) if self._last_sender_us else 0
-            pkt = REPORT.pack(rep.fraction_lost, rep.extended_max_seq & 0xFFFFFFFF,
-                              rep.buffer_ms if rep.buffer_ms is not None else -1.0,
-                              rep.bitrate_kbps, self._last_sender_us,
-                              min(dlsr, 0xFFFFFFFF))
-            self.up.submit(self._recv_t, pkt, self._send_addr)
+            try:
+                t = _mono_ms()
+                rep = self.meter.report(t)
+                self.history.append(round(rep.bitrate_kbps, 1))
+                self._last_rr = rep
+                if self.playback.state != "playing" or self._recv_t is None:
+                    continue
+                buf = rep.buffer_ms
+                if buf is None or self.meter.prerolling(t):
+                    buf = -1.0  # unknown: a filling pre-roll buffer is not a draining one
+                dlsr = (_us() - self._last_sender_arrival_us) if self._last_sender_us else 0
+                pkt = REPORT.pack(rep.fraction_lost, rep.extended_max_seq & 0xFFFFFFFF, buf,
+                                  rep.bitrate_kbps, self._last_sender_us,
+                                  min(max(dlsr, 0), 0xFFFFFFFF))
+                self.up.submit(self._recv_t, pkt, self._send_addr)
+            except Exception:  # noqa: BLE001
+                log.exception("stream lab reporter")
 
     # -- views ------------------------------------------------------------------
 
@@ -428,7 +471,7 @@ class StreamLab:
             underruns=rep.underruns if rep else None,
             bytes_received=None,
             quality_events=list(self.events),
-            note=f"link: {self.preset}",
+            note="",  # the lab panel shows the preset itself
         )
 
     def lab_state(self) -> dict:

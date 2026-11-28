@@ -112,8 +112,9 @@ The user asked for the song playing on their phone to show on the mirror "like t
 | A14 | `nowplaying.*` WebSocket events are a subscribed topic; clients sync clocks NTP-style and run the progress bar locally | No per-second position traffic; nothing is pushed to clients that are not showing the card |
 
 - **New hardware question (Q16): AirPlay makes the mirror the speaker. Add one?** For example a small I2S amplifier + speaker behind the glass, or a USB speaker. Without it AirPlay to the mirror is silent. Not bought; not in section 8's parts list.
-- Built and tested here: backend package, 36+ tests (`server/tests/nowplaying/`), phone screen (`/nowplaying`, mini player on Today), mirror card in MMM-Stylist (preview without MagicMirror: `mirror/MMM-Stylist/dev/preview.html`). The pre-existing Postgres-backed suite was not re-run in this session (no docker).
+- Built and tested here: backend package, 57 tests (`server/tests/nowplaying/`, after a Sonnet QA bug hunt fixed 23 issues), phone screen (`/nowplaying`, mini player on Today), mirror card in MMM-Stylist (preview without MagicMirror: `mirror/MMM-Stylist/dev/preview.html`). The pre-existing Postgres-backed suite was not re-run in this session (no docker).
 - [UNTESTED] on real hardware: shairport-sync on the Pi, iOS using buffered (TCP) AirPlay 2 for music so `ss` sees the stream, cover-art sizes.
+- Known gaps: the AirPlay bitrate sums every TCP socket to the phone's IP (including the phone app's own API/WebSocket traffic), so it slightly overstates audio; filter by shairport-sync's port once confirmed on the Pi. If shairport-sync dies without sending `pend`/`aend`, the card stays "playing" until the next metadata item (no expiry yet).
 
 ### Still needed from the user
 

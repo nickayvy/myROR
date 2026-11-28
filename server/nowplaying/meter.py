@@ -73,6 +73,8 @@ class RtpMeter:
         self.duplicates = 0
         self.jitter_ms = 0.0
         self._last_transit: float | None = None
+        self._last_ts: int | None = None  # previous RTP timestamp (u32)
+        self._ts_ext = 0  # RTP timestamp extended across u32 wraps (every ~25 h at 48 kHz)
         self._expected_prior = 0
         self._received_prior = 0
         self._seen: deque[int] = deque(maxlen=512)  # recent extended seqs (dup check)
@@ -86,7 +88,11 @@ class RtpMeter:
 
     # -- per packet -----------------------------------------------------------
 
-    def on_packet(self, seq: int, rtp_ts: int, size: int, arrival_ms: float) -> None:
+    def on_packet(self, seq: int, rtp_ts: int, size: int, arrival_ms: float,
+                  *, playout: bool = True) -> None:
+        """`playout=False` still counts the packet for loss and rate but keeps it out of the
+        jitter and playout-buffer estimates (stragglers arriving after an intentional
+        pause would otherwise restart the playout clock and look like an underrun)."""
         seq &= 0xFFFF
         ext = self._extend(seq)
         if ext is None:
@@ -94,6 +100,12 @@ class RtpMeter:
         if ext in self._seen_set:
             self.duplicates += 1
             return
+        if ext < self.extended_max:
+            self.reordered += 1
+        if self.base_seq is not None and ext < self.base_seq:
+            # late packet from before the first one we saw: widen the expected range, or it
+            # would count as received without ever having been expected
+            self.base_seq = ext
         if len(self._seen) == self._seen.maxlen:
             self._seen_set.discard(self._seen[0])
         self._seen.append(ext)
@@ -101,7 +113,17 @@ class RtpMeter:
         self.received += 1
         self.rate.add(arrival_ms, size)
 
-        media_ms = rtp_ts * 1000.0 / self.clock_rate
+        # RTP timestamps are u32: unwrap with a signed delta to the previous one
+        rtp_ts &= 0xFFFFFFFF
+        if self._last_ts is None:
+            self._ts_ext = rtp_ts
+        else:
+            d = (rtp_ts - self._last_ts) & 0xFFFFFFFF
+            self._ts_ext += d - (1 << 32) if d >= 1 << 31 else d
+        self._last_ts = rtp_ts
+        if not playout:
+            return
+        media_ms = self._ts_ext * 1000.0 / self.clock_rate
         transit = arrival_ms - media_ms
         if self._last_transit is not None:
             d = abs(transit - self._last_transit)
@@ -131,8 +153,7 @@ class RtpMeter:
             # sequential packets; one is enough for our purposes).
             self.reset()
             return self._extend(seq)
-        # Late, reordered packet from before max_seq
-        self.reordered += 1
+        # Late, reordered packet from before max_seq (counted in on_packet)
         cycles = self.cycles - SEQ_MOD if seq > self.max_seq else self.cycles
         return cycles + seq
 
@@ -166,6 +187,12 @@ class RtpMeter:
             buffer_ms=self.buffer_ms(now_ms),
             underruns=self.underruns,
         )
+
+    def prerolling(self, now_ms: float) -> bool:
+        """True while the initial buffer is still filling (not a stall: the buffer level
+        says nothing about the link yet)."""
+        return (self._first_media_ms is not None and self._playout_start_ms is not None
+                and now_ms < self._playout_start_ms and not self._underrun)
 
     def pause_playout(self) -> None:
         """The stream paused on purpose: the next packet pre-rolls again instead of the

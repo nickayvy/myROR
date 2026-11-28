@@ -46,7 +46,7 @@ class NowPlayingService:
         self.version = 0
         self._dirty = False
         self._task: asyncio.Task | None = None
-        self._flush: asyncio.Task | None = None
+        self._flushes: set[asyncio.Task] = set()  # strong refs: the loop only keeps weak ones
         self.links: dict[str, tuple[ClientLink, float]] = {}
         self.broadcasts = 0  # state events sent (tests)
 
@@ -64,17 +64,26 @@ class NowPlayingService:
             self.source = AirPlaySource(pipe, self.artwork, self.changed)
         else:
             return
-        await self.source.start()
+        try:
+            await self.source.start()
+        except Exception:  # noqa: BLE001 - the card is optional; never stop the mirror API
+            log.exception("now playing: source %s failed to start; running without it", self.mode)
+            with contextlib.suppress(Exception):
+                await self.source.stop()
+            self.source = None
+            return
         self._task = asyncio.create_task(self._stats_loop(), name="nowplaying.stats")
         log.info("now playing: source=%s", self.mode)
 
     async def stop(self) -> None:
-        for t in (self._task, self._flush):
-            if t:
-                t.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await t
-        self._task = self._flush = None
+        tasks = [t for t in (self._task, *self._flushes) if t]
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t
+        self._task = None
+        self._flushes.clear()
         if self.source is not None:
             await self.source.stop()
 
@@ -86,9 +95,14 @@ class NowPlayingService:
         self.version += 1
         if self._dirty:
             return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # no running loop (unit tests): nothing to broadcast to, and
+            return  # _dirty must stay False or no later change would ever be sent
         self._dirty = True
-        with contextlib.suppress(RuntimeError):  # no running loop (unit tests)
-            self._flush = asyncio.get_running_loop().create_task(self._broadcast_state())
+        task = loop.create_task(self._broadcast_state(), name="nowplaying.flush")
+        self._flushes.add(task)
+        task.add_done_callback(self._flushes.discard)
 
     async def _broadcast_state(self) -> None:
         await asyncio.sleep(0)

@@ -24,18 +24,26 @@ def sniff(data: bytes) -> str:
 
 
 class ArtworkStore:
-    def __init__(self, capacity: int = 24) -> None:
+    def __init__(self, capacity: int = 24, max_total_bytes: int = 24 * 1024 * 1024) -> None:
         self.capacity = capacity
+        self.max_total_bytes = max_total_bytes
+        self._total = 0
         self._items: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
 
     def put(self, data: bytes, content_type: str | None = None) -> str:
         """Store and return the URL path, e.g. /api/nowplaying/artwork/ab12….jpg"""
         ctype = content_type or sniff(data)
         key = hashlib.sha256(data).hexdigest()
+        old = self._items.pop(key, None)
+        if old is not None:
+            self._total -= len(old[0])
         self._items[key] = (data, ctype)
-        self._items.move_to_end(key)
-        while len(self._items) > self.capacity:
-            self._items.popitem(last=False)
+        self._total += len(data)
+        # newest is kept even if it alone is over budget; older ones go first
+        while len(self._items) > 1 and (len(self._items) > self.capacity
+                                        or self._total > self.max_total_bytes):
+            _, (evicted, _t) = self._items.popitem(last=False)
+            self._total -= len(evicted)
         return f"{URL_PREFIX}{key}.{_EXT.get(ctype, 'bin')}"
 
     def get(self, name: str) -> tuple[bytes, str] | None:

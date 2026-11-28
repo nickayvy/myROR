@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import math
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -41,8 +42,8 @@ async def websocket(ws: WebSocket) -> None:
             msg = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT_S)
             is_auth = isinstance(msg, dict) and msg.get("type") == "auth"
             token = msg.get("token") if is_auth else None
-            device = await auth.authenticate(token or "")
-        except (TimeoutError, WebSocketDisconnect, ValueError, AuthUnavailable):
+            device = await auth.authenticate(token if isinstance(token, str) else "")
+        except (TimeoutError, WebSocketDisconnect, ValueError, KeyError, AuthUnavailable):
             device = None
         if device is None or device.kind == "shortcut":
             with contextlib.suppress(Exception):
@@ -74,18 +75,25 @@ async def websocket(ws: WebSocket) -> None:
                                        svc.snapshot().model_dump(mode="json"))
             elif kind == "time.sync":
                 t0 = msg.get("t0")
-                if isinstance(t0, int | float):
+                if _finite(t0):  # NaN/Infinity are not valid JSON for the client to parse
                     await hub.send(client, "time.sync", {"t0": t0, "t1": t1, "t2": now_ms()})
             elif kind == "time.report":
                 get_service(services).record_link(
                     client.kind, link_id, _num(msg.get("rtt_ms")), _num(msg.get("offset_ms")))
-    except (WebSocketDisconnect, ValueError, RuntimeError):
-        pass
+    except (WebSocketDisconnect, ValueError, RuntimeError, KeyError):
+        pass  # KeyError: a binary frame where we only speak JSON text
     finally:
         hub.remove(client)
+        with contextlib.suppress(Exception):  # no-op when the peer already left
+            await ws.close(code=1003)
         nowplaying = getattr(services, "nowplaying", None)
         if nowplaying is not None:
             nowplaying.forget_link(link_id)
+
+
+def _finite(v) -> bool:
+    return (not isinstance(v, bool) and isinstance(v, int | float)
+            and math.isfinite(v) and abs(v) < 1e300)
 
 
 def _num(v) -> float | None:

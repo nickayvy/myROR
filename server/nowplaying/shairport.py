@@ -48,6 +48,7 @@ _ITEM = re.compile(
     rb"<length>(\d+)</length>(?:\s*<data encoding=\"base64\">\s*([A-Za-z0-9+/=\s]*?)</data>)?"
     rb"\s*</item>",
 )
+PIPE_CHECK_S = 5.0
 MAX_BUFFER = 8 * 1024 * 1024  # cover art can be a few hundred kB as base64
 
 
@@ -69,8 +70,12 @@ class MetadataParser:
         self._buf = b""
 
     def feed(self, chunk: bytes) -> Iterator[Item]:
+        """Yields the complete items from a list built up front, not a generator: the
+        buffer is trimmed before the caller sees anything, so a consumer that raises
+        can't make the next feed replay (and re-apply) the items it already had."""
         self._buf += chunk
         pos = 0
+        items: list[Item] = []
         while True:
             m = _ITEM.search(self._buf, pos)
             if not m:
@@ -83,11 +88,12 @@ class MetadataParser:
             except ValueError:
                 data = b""
             pos = m.end()
-            yield Item(typ, code, data)
+            items.append(Item(typ, code, data))
         self._buf = self._buf[pos:]
         if len(self._buf) > MAX_BUFFER:  # garbage that never closes an item
             start = self._buf.rfind(b"<item>")
             self._buf = self._buf[start:] if start > 0 else b""
+        return iter(items)
 
 
 def encode_item(typ: str, code: str, data: bytes = b"") -> bytes:
@@ -136,6 +142,11 @@ class AirPlayState:
         if c == "PICT":
             if item.data:
                 url = self.artwork.put(item.data)
+                if self._in_bundle:
+                    # part of the bundle that names the track: commit them together at
+                    # mden, or a track change would wipe the picture that came with it
+                    self._pending["artwork_url"] = url
+                    return False
                 self.track = self.track.model_copy(update={"artwork_url": url})
                 return True
             return False
@@ -197,8 +208,13 @@ class AirPlayState:
         except ValueError:
             return False
         # RTP frame numbers are u32 and may wrap between start and end
-        pos = ((cur - start) % (1 << 32)) * 1000.0 / AIRPLAY_RATE
-        dur = ((end - start) % (1 << 32)) * 1000.0 / AIRPLAY_RATE
+        # The frame counters are u32 and wrap; `current` trails `start` during the first
+        # seconds of a track (the receiver's latency), so the position delta is signed.
+        pos_frames = (cur - start) & 0xFFFFFFFF
+        if pos_frames >= 1 << 31:
+            pos_frames -= 1 << 32
+        pos = max(0.0, pos_frames * 1000.0 / AIRPLAY_RATE)
+        dur = ((end - start) & 0xFFFFFFFF) * 1000.0 / AIRPLAY_RATE
         self.active = True
         if dur > 0:
             self.track = self.track.model_copy(update={"duration_ms": dur})
@@ -251,6 +267,16 @@ class AirPlaySource:
             os.close(self._wfd)
         self._rfd = self._wfd = None
 
+    def _pipe_replaced(self) -> bool:
+        """The path now names a different inode than the one we hold open (shairport-sync or
+        its service unit recreated the pipe): its writer talks to a pipe nobody reads."""
+        try:
+            now = os.stat(self.pipe)
+            ours = os.fstat(self._rfd)  # type: ignore[arg-type]
+        except OSError:
+            return True
+        return (now.st_ino, now.st_dev) != (ours.st_ino, ours.st_dev)
+
     async def _run(self) -> None:
         loop = asyncio.get_running_loop()
         while True:
@@ -261,7 +287,16 @@ class AirPlaySource:
                 self.error = ""
                 done = loop.create_future()
                 loop.add_reader(self._rfd, self._readable, done)
-                await done
+                while not done.done():
+                    await asyncio.wait({done}, timeout=PIPE_CHECK_S)
+                    if not done.done() and self._pipe_replaced():
+                        log.info("airplay metadata pipe %s was recreated; reopening", self.pipe)
+                        break
+                if done.done():
+                    done.result()
+                else:  # recreated: reopen at once
+                    self._close()
+                    continue
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001 - keep retrying; the card just stays hidden
@@ -280,13 +315,20 @@ class AirPlaySource:
                 done.set_exception(e)
             return
         if not chunk:
+            # EOF can't happen while we hold the dummy write end; if it ever does, a
+            # level-triggered reader would spin the loop, so reopen instead
+            if not done.done():
+                done.set_exception(OSError("metadata pipe closed"))
             return
         self.feed(chunk)
 
     def feed(self, chunk: bytes) -> None:
         changed = False
         for item in self.parser.feed(chunk):
-            changed |= self.state.apply(item)
+            try:
+                changed |= self.state.apply(item)
+            except Exception:  # noqa: BLE001 - one odd item must not stop the metadata
+                log.exception("airplay metadata item %s/%s", item.type, item.code)
         if changed:
             self.on_change()
 

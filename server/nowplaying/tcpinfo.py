@@ -15,6 +15,7 @@ active; nothing runs while idle.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import shutil
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 
 _KV = re.compile(r"(\w+):(\S+)")
 _RATE = re.compile(r"delivery_rate (\d+(?:\.\d+)?)([KMG]?)bps")
+MAX_SAMPLE_GAP_S = 5.0
 _UNIT = {"": 1, "K": 1e3, "M": 1e6, "G": 1e9}
 
 
@@ -61,7 +63,7 @@ def parse_ss(text: str) -> list[SockInfo]:
         if cur is None:
             continue
         kv = dict(_KV.findall(line))
-        if "bytes_received" in kv:
+        if "bytes_received" in kv and kv["bytes_received"].isdigit():
             cur.bytes_received = int(kv["bytes_received"])
         if "rtt" in kv:
             a, _, b = kv["rtt"].partition("/")
@@ -94,7 +96,15 @@ class TcpSampler:
         proc = await asyncio.create_subprocess_exec(
             self.ss, "-tinH", "state", "established", "dst", addr,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        out, _ = await asyncio.wait_for(proc.communicate(), 2.0)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), 2.0)
+        except BaseException:
+            # timeout or cancellation: don't leave a hung `ss` (and its pipe) behind
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            with contextlib.suppress(Exception):
+                await asyncio.shield(proc.wait())
+            raise
         return out.decode("utf-8", "replace")
 
     async def sample(self, addr: str) -> None:
@@ -109,7 +119,12 @@ class TcpSampler:
         except Exception as e:  # noqa: BLE001
             self.note = f"ss failed: {e}"
             return
-        self.ingest(parse_ss(text), time.monotonic())
+        try:
+            socks = parse_ss(text)
+        except Exception as e:  # noqa: BLE001 - odd `ss` output must not break the stats loop
+            self.note = f"ss output not understood: {e}"
+            return
+        self.ingest(socks, time.monotonic())
 
     def ingest(self, socks: list[SockInfo], t: float) -> None:
         """Bitrate = sum of per-socket byte deltas. A socket seen for the first time only
@@ -122,7 +137,9 @@ class TcpSampler:
             prev = self._last.get(key)
             if prev is not None and s.bytes_received >= prev:
                 delta += s.bytes_received - prev
-        if self._last_t is not None and t > self._last_t:
+        # After a long gap (the stream was idle, so nobody sampled) the byte delta spans the
+        # whole gap: use it as a new baseline instead of a bogus average rate.
+        if self._last_t is not None and 0 < t - self._last_t <= MAX_SAMPLE_GAP_S:
             self.bitrate_kbps = delta * 8 / 1000 / (t - self._last_t)
             self.history.append(round(self.bitrate_kbps, 1))
             self.total_bytes += delta

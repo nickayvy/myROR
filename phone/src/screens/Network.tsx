@@ -18,12 +18,15 @@ function niceMax(v: number): number {
   return 10 * p;
 }
 
-function useNow(ms: number): number {
+/** Re-render every `ms` while `on` (default true); the interval is cleared on unmount or when off. */
+function useNow(ms: number, on = true): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), ms);
     return () => clearInterval(id);
-  }, [ms]);
+  }, [ms, on]);
   return now;
 }
 
@@ -37,28 +40,48 @@ export function BandwidthChart({ samples, offset, span = 60_000 }: { samples: Ne
   const now = tick + offset - 1000; // server clock, one sample behind so points slide in
   const x = (t: number) => W - ((now - t) / span) * W;
   const vis = samples.filter((s) => now - s.t <= span + 2000);
-  const peak = vis.reduce((m, s) => Math.max(m, s.rx_kbps, s.tx_kbps), 0);
+  const peak = vis.reduce((m, s) => (s.t > now || now - s.t > span ? m : Math.max(m, s.rx_kbps, s.tx_kbps)), 0);
   const max = niceMax(peak);
-  const y = (v: number) => H - (Math.min(v, max * 1.05) / max) * (H - 2) - 1;
-  const line = (k: "rx_kbps" | "tx_kbps") => vis.map((s) => `${x(s.t).toFixed(1)},${y(s[k]).toFixed(1)}`).join(" ");
-  const area = vis.length > 1 ? `${x(vis[0].t).toFixed(1)},${H} ${line("rx_kbps")} ${x(vis[vis.length - 1].t).toFixed(1)},${H}` : "";
+  const y = (v: number) => H - 3 - (Math.min(v, max * 1.05) / max) * (H - 6); // 3 units clear of the frame
+  // a gap longer than 2.5 s (nobody was watching, API down) is a break, not a straight line
+  const segs: NetSample[][] = [];
+  vis.forEach((s, i) => {
+    if (i && s.t - vis[i - 1].t <= 2500) segs[segs.length - 1].push(s);
+    else segs.push([s]);
+  });
+  const lines = segs.filter((g) => g.length > 1);
+  const pts = (g: NetSample[], k: "rx_kbps" | "tx_kbps") => g.map((s) => `${x(s.t).toFixed(1)},${y(s[k]).toFixed(1)}`).join(" ");
+  const areaOf = (g: NetSample[]) => `${x(g[0].t).toFixed(1)},${H} ${pts(g, "rx_kbps")} ${x(g[g.length - 1].t).toFixed(1)},${H}`;
+  const idle = vis.length > 0 && peak < 1;
   const cols: number[] = [];
   for (let t = Math.floor(now / 10000) * 10000; now - t <= span; t -= 10000) cols.push(x(t));
   const last = vis[vis.length - 1];
+  const nowText = last ? `Now receiving ${fmtRate(last.rx_kbps)}, sending ${fmtRate(last.tx_kbps)}.` : "No data yet.";
   return (
     <div className="nm-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Network throughput, last 60 seconds. Now receiving ${fmtRate(last?.rx_kbps)}, sending ${fmtRate(last?.tx_kbps)}. Scale ${fmtRate(max)}.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Network throughput, last 60 seconds. ${nowText} Scale ${fmtRate(max)}.`}>
         {[1, 2, 3].map((i) => (
           <line key={`r${i}`} x1="0" x2={W} y1={(H * i) / 4} y2={(H * i) / 4} className="nm-grid" />
         ))}
         {cols.map((c) => (
           <line key={`c${c.toFixed(0)}`} x1={c} x2={c} y1="0" y2={H} className="nm-grid" />
         ))}
-        {area && <polygon points={area} className="nm-rx-area" />}
-        {vis.length > 1 && <polyline points={line("rx_kbps")} className="nm-rx" />}
-        {vis.length > 1 && <polyline points={line("tx_kbps")} className="nm-tx" />}
+        {lines.map((g) => (
+          <polygon key={`a${g[0].t}`} points={areaOf(g)} className="nm-rx-area" />
+        ))}
+        {lines.map((g) => (
+          <polyline key={`r${g[0].t}`} points={pts(g, "rx_kbps")} className="nm-rx" />
+        ))}
+        {lines.map((g) => (
+          <polyline key={`t${g[0].t}`} points={pts(g, "tx_kbps")} className="nm-tx" />
+        ))}
         <rect x="0.5" y="0.5" width={W - 1} height={H - 1} className="nm-frame" />
       </svg>
+      {idle && (
+        <span className="nm-idle" aria-hidden>
+          Idle · no traffic
+        </span>
+      )}
       <span className="nm-ymax" aria-hidden>
         {fmtRate(max)}
       </span>
@@ -114,7 +137,8 @@ export function DeviceList({ devices, myId }: { devices: DeviceHealth[]; myId?: 
 }
 
 function SilenceDemo({ until }: { until: number }) {
-  const now = useNow(250);
+  const active = until > Date.now();
+  const now = useNow(250, active);
   const left = Math.max(0, until - now);
   return (
     <div className="card pad">
@@ -124,9 +148,12 @@ function SilenceDemo({ until }: { until: number }) {
           <div className="small muted">Stop this phone&apos;s heartbeats for 15 s without disconnecting. Watch the mirror mark it suspect, then down, then alive again.</div>
         </div>
       </div>
-      <button className="btn tinted block mt" disabled={left > 0} onClick={() => goSilent(15_000)}>
+      <button className="btn tinted block mt" aria-disabled={left > 0} onClick={() => left <= 0 && goSilent(15_000)}>
         {left > 0 ? `Silent… ${Math.ceil(left / 1000)} s` : "Go silent for 15 s"}
       </button>
+      <div className="sr-only" role="status">
+        {left > 0 ? "This phone has stopped sending heartbeats." : ""}
+      </div>
     </div>
   );
 }
@@ -136,6 +163,8 @@ export function NetworkScreen() {
   const last = n.samples[n.samples.length - 1];
   const wifi = last?.wifi;
   const mirror = n.link;
+  const clock = useNow(250, n.silentUntil > Date.now());
+  const silent = n.silentUntil > clock;
   return (
     <div className="page">
       <Nav title="Network" backTo="/more" />
@@ -169,12 +198,12 @@ export function NetworkScreen() {
 
       <div className="section-title">Heartbeats</div>
       <div className="card pad small nm-mirror">
-        <span className={`nm-dot st-${mirror.state === "unknown" ? "connected" : mirror.state}`} aria-hidden />
+        <span className={`nm-dot st-${silent || mirror.state === "unknown" ? "connected" : mirror.state}`} aria-hidden />
         <span className="grow">
-          Mirror as seen from this phone: <b>{mirror.state === "unknown" ? "waiting" : STATE_TEXT[mirror.state]}</b>
+          Mirror as seen from this phone: <b>{silent ? "not judged while silent" : mirror.state === "unknown" ? "waiting" : STATE_TEXT[mirror.state]}</b>
         </span>
         <span className="muted">
-          {mirror.rtt_ms != null ? `${mirror.rtt_ms.toFixed(0)} ms` : "—"} · φ {mirror.phi.toFixed(1)}
+          {mirror.rtt_ms != null ? `${mirror.rtt_ms.toFixed(0)} ms` : "—"} · φ {silent || !isFinite(mirror.phi) ? "—" : mirror.phi < 10 ? mirror.phi.toFixed(1) : Math.round(mirror.phi)}
         </span>
       </div>
       <div className="mt">

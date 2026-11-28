@@ -108,10 +108,12 @@ Module.register("MMM-NetPulse", {
 			</div>
 			<div class="np2-chart"${c.showChart ? "" : " hidden"}>
 				<canvas></canvas>
+				<span class="np2-idle" hidden>Idle · no traffic</span>
 				<span class="np2-ymax"></span>
 				<span class="np2-span">${c.historySeconds} seconds</span>
 			</div>
-			<ul class="np2-devices"${c.showDevices ? "" : " hidden"}></ul>`;
+			<ul class="np2-devices"${c.showDevices ? "" : " hidden"}></ul>
+			<div class="np2-more" hidden></div>`;
 		const canvas = root.querySelector("canvas");
 		const dpr = window.devicePixelRatio || 1;
 		canvas.width = Math.round(c.width * dpr);
@@ -165,7 +167,6 @@ Module.register("MMM-NetPulse", {
 		else if (d.state === "idle") bits.push("paused");
 		else if (d.state === "connected") bits.push("no heartbeat");
 		else if (d.last_heard_ms != null && d.state !== "alive") bits.push(`silent ${(d.last_heard_ms / 1000).toFixed(1)} s`);
-		else if (d.interval_ms != null) bits.push(`${(d.interval_ms / 1000).toFixed(1)} s ±${Math.round(d.interval_std_ms || 0)}`);
 		if (d.phi != null && d.state !== "left") bits.push(`φ ${d.phi < 10 ? d.phi.toFixed(1) : Math.round(d.phi)}`);
 		if (d.rtt_ms != null && d.state === "alive") bits.push(`${d.rtt_ms < 10 ? d.rtt_ms.toFixed(1) : Math.round(d.rtt_ms)} ms`);
 		return bits.join(" · ");
@@ -174,7 +175,20 @@ Module.register("MMM-NetPulse", {
 	renderDevices () {
 		const ul = this.q(".np2-devices");
 		if (!ul) return;
-		const list = this.devices.slice(0, this.config.maxDevices);
+		const max = Math.max(1, this.config.maxDevices);
+		let list = this.devices;
+		if (list.length > max) {
+			// never hide a suspect/down device behind healthy ones; keep the server's order
+			const rank = (d) => (d.state === "suspect" || d.state === "down" ? 0 : d.state === "left" ? 2 : 1);
+			const keep = new Set(list.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i).slice(0, max).map((o) => o.d));
+			list = list.filter((d) => keep.has(d));
+		}
+		const more = this.q(".np2-more");
+		if (more) {
+			const n = this.devices.length - list.length;
+			more.hidden = n <= 0;
+			more.textContent = n > 0 ? `+${n} more device${n === 1 ? "" : "s"}` : "";
+		}
 		const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch]));
 		const label = { alive: "alive", suspect: "suspect", down: "down", left: "left", connected: "connected", idle: "idle" };
 		const seen = new Set();
@@ -252,11 +266,12 @@ Module.register("MMM-NetPulse", {
 		const now = Date.now() + (this.link.offset || 0) - 1000;
 		const x = (t) => W - ((now - t) / span) * W;
 		const vis = this.samples.filter((s) => now - s.t <= span + 2000);
-		const peak = vis.reduce((m, s) => Math.max(m, s.rx, s.tx), 0);
+		// scale to what is on screen, so the axis doesn't move for a peak that is still off-edge
+		const peak = vis.reduce((m, s) => (s.t > now || now - s.t > span ? m : Math.max(m, s.rx, s.tx)), 0);
 		const target = this.niceMax(peak);
 		this.yMax += (target - this.yMax) * (this.config.smooth ? 0.08 : 1);
 		if (Math.abs(target - this.yMax) < target * 0.002) this.yMax = target;
-		const y = (v) => H - 1 - (Math.min(v, this.yMax * 1.05) / this.yMax) * (H - 2);
+		const y = (v) => H - 3 - (Math.min(v, this.yMax * 1.05) / this.yMax) * (H - 6); // 3 px clear of the frame
 
 		// grid: 4 rows, and columns every 10 s that scroll with the data (like Task Manager)
 		ctx.strokeStyle = "rgba(255,255,255,0.09)";
@@ -269,7 +284,7 @@ Module.register("MMM-NetPulse", {
 		}
 		const step = 10000;
 		for (let t = Math.floor(now / step) * step; now - t <= span; t -= step) {
-			const gx = Math.round(x(t)) + 0.5;
+			const gx = x(t); // unrounded: the grid scrolls as smoothly as the data
 			ctx.moveTo(gx, 0);
 			ctx.lineTo(gx, H);
 		}
@@ -277,35 +292,49 @@ Module.register("MMM-NetPulse", {
 		ctx.strokeStyle = "rgba(255,255,255,0.22)";
 		ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
 
-		if (vis.length > 1) {
+		// a gap longer than 2.5 s (nobody was watching, API down) is a break, not a straight line
+		const segs = [];
+		vis.forEach((s, i) => {
+			if (i && s.t - vis[i - 1].t <= 2500) segs[segs.length - 1].push(s);
+			else segs.push([s]);
+		});
+		const path = (seg, k) => seg.forEach((s, i) => (i ? ctx.lineTo(x(s.t), y(s[k])) : ctx.moveTo(x(s.t), y(s[k]))));
+		const many = segs.filter((seg) => seg.length > 1);
+		if (many.length) {
 			// receive: filled area + solid line
-			ctx.beginPath();
-			ctx.moveTo(x(vis[0].t), H);
-			vis.forEach((s) => ctx.lineTo(x(s.t), y(s.rx)));
-			ctx.lineTo(x(vis[vis.length - 1].t), H);
-			ctx.closePath();
 			ctx.fillStyle = "rgba(255,255,255,0.10)";
-			ctx.fill();
+			many.forEach((seg) => {
+				ctx.beginPath();
+				ctx.moveTo(x(seg[0].t), H);
+				seg.forEach((s) => ctx.lineTo(x(s.t), y(s.rx)));
+				ctx.lineTo(x(seg[seg.length - 1].t), H);
+				ctx.closePath();
+				ctx.fill();
+			});
 			ctx.beginPath();
-			vis.forEach((s, i) => (i ? ctx.lineTo(x(s.t), y(s.rx)) : ctx.moveTo(x(s.t), y(s.rx))));
+			many.forEach((seg) => path(seg, "rx"));
 			ctx.strokeStyle = "rgba(240,240,240,0.95)";
 			ctx.lineWidth = 2;
 			ctx.lineJoin = "round";
 			ctx.stroke();
 			// send: dashed
 			ctx.beginPath();
-			vis.forEach((s, i) => (i ? ctx.lineTo(x(s.t), y(s.tx)) : ctx.moveTo(x(s.t), y(s.tx))));
+			many.forEach((seg) => path(seg, "tx"));
 			ctx.setLineDash([5, 4]);
-			ctx.strokeStyle = "rgba(170,170,170,0.95)";
+			ctx.strokeStyle = "rgba(190,190,190,0.95)";
 			ctx.lineWidth = 1.6;
 			ctx.stroke();
 			ctx.setLineDash([]);
 			// interface errors/drops: small ticks on the baseline
 			ctx.fillStyle = "rgba(255,138,128,0.9)";
-			vis.forEach((s) => s.err > 0 && ctx.fillRect(x(s.t) - 1, H - 6, 2, 5));
+			vis.forEach((s) => s.err > 0 && ctx.fillRect(x(s.t) - 1, H - 8, 2, 5));
 		}
+		// the label follows the scale once it has (nearly) arrived, never a half-eased number
+		if (Math.abs(target - this.yMax) <= target * 0.05) this.labelMax = target;
 		const lab = this.q(".np2-ymax");
-		const text = this.fmtRate(this.niceMax(peak));
+		const text = this.fmtRate(this.labelMax || target);
 		if (lab && lab.textContent !== text) lab.textContent = text;
+		const idle = this.q(".np2-idle");
+		if (idle) idle.hidden = !(this.samples.length && peak < 1);
 	}
 });

@@ -5,8 +5,8 @@
 .netpulse [hidden] { display: none !important; }
 
 .np2-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.np2-title { font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; color: #9a9a9a; }
-.np2-iface { font-size: 18px; color: #8f8f8f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np2-title { font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; color: #a8a8a8; }
+.np2-iface { font-size: 18px; color: #a0a0a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np2-iface.bad { color: #ff8a80; }
 
 .np2-rates { display: flex; gap: 26px; margin: 6px 0 8px; font-size: 20px; color: #a6a6a6; }
@@ -14,11 +14,12 @@
 .np2-key { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 8px; border-top: 3px solid #f0f0f0; }
 .np2-key.tx { border-top: 3px dashed #aaa; }
 
-.np2-chart { position: relative; }
+.np2-chart { position: relative; padding-bottom: 26px; }
 .np2-chart canvas { display: block; }
-.np2-ymax, .np2-span { position: absolute; font-size: 15px; color: #8a8a8a; pointer-events: none; }
-.np2-ymax { top: 4px; right: 6px; }
-.np2-span { bottom: 4px; left: 6px; }
+.np2-ymax, .np2-span { position: absolute; font-size: 17px; color: #9a9a9a; pointer-events: none; }
+.np2-idle { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 18px; letter-spacing: 0.04em; color: #9a9a9a; pointer-events: none; }
+.np2-ymax { top: 4px; right: 6px; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.np2-span { bottom: 2px; left: 0; }
 
 .np2-devices { list-style: none; margin: 12px 0 0; padding: 0; }
 .np2-devices li {
@@ -26,9 +27,10 @@
 	column-gap: 10px; font-size: 20px; line-height: 1.5; transition: opacity 0.6s ease;
 }
 .np2-name { color: #eee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
-.np2-name small { font-size: 14px; color: #8a8a8a; }
-.np2-state { font-size: 16px; text-transform: uppercase; letter-spacing: 0.06em; color: #9a9a9a; }
-.np2-detail { font-size: 15px; color: #8a8a8a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.np2-name small { font-size: 16px; color: #9a9a9a; }
+.np2-more { margin-top: 2px; padding-left: 26px; font-size: 17px; color: #9a9a9a; }
+.np2-state { font-size: 17px; text-transform: uppercase; letter-spacing: 0.06em; color: #9a9a9a; }
+.np2-detail { font-size: 17px; color: #a0a0a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 
 .np2-dot { width: 10px; height: 10px; border-radius: 50%; background: #8fe3a5; align-self: center; position: relative; }
 .np2-dot.pulse::after {
@@ -43,8 +45,8 @@
 .st-down .np2-dot { background: #ff8a80; }
 .st-down .np2-state { color: #ff8a80; }
 .st-down .np2-name { color: #bbb; }
-.st-left, .st-idle, .st-connected { opacity: 0.6; }
-.st-left .np2-dot, .st-idle .np2-dot, .st-connected .np2-dot { background: #666; }
+.st-left, .st-idle, .st-connected { opacity: 0.8; }
+.st-left .np2-dot, .st-idle .np2-dot, .st-connected .np2-dot { background: #8a8a8a; }
 
 @media (prefers-reduced-motion: reduce) {
 	.np2-dot.pulse::after { animation: none; }

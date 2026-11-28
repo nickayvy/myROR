@@ -465,3 +465,14 @@ textarea.input { min-height: 96px; resize: vertical; line-height: 1.4; }
 .nm-dev.st-left, .nm-dev.st-connected { opacity: 0.7; }
 .nm-mirror { display: flex; align-items: center; gap: 10px; }
 @media (prefers-reduced-motion: reduce) { .nm-dev .nm-dot::after { animation: none; opacity: 0; } }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.nm-idle { position: absolute; left: 0; right: 0; top: 36%; text-align: center; font-size: 13px; color: var(--text-2); pointer-events: none; }
+.nm-rates > div { min-width: 0; }
+.nm-val { font-size: 18px; }
+.nm-head .tiny { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.nm-ymax, .nm-span { text-shadow: 0 0 3px var(--card); }
+.nm-chart { padding-bottom: 18px; }
+.nm-span { bottom: 0; left: 0; }
+.btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+@media (max-width: 360px) { .nm-rates { grid-template-columns: 1fr 1fr; } .nm-rates > div:last-child { grid-column: 1 / -1; } }
+@media (prefers-reduced-motion: reduce) { .nm-dev .nm-dot::after { animation: nm-blink 0.9s ease-out; } @keyframes nm-blink { from { opacity: 0.9; transform: none; } to { opacity: 0; transform: none; } } }

@@ -126,10 +126,20 @@ function Scrubber({ np, canSeek, onSeek }: { np: NP; canSeek: boolean; onSeek: (
   // Keep showing the dragged-to value until the server confirms (a new playback anchor), so
   // the thumb does not snap back to the old position for a round trip.
   const anchor = np.playback.anchor_ms;
-  useEffect(() => setDrag(null), [anchor, np.track.title]);
+  const fallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearFallback = () => {
+    if (fallback.current) clearTimeout(fallback.current);
+    fallback.current = null;
+  };
+  useEffect(() => {
+    clearFallback();
+    setDrag(null);
+  }, [anchor, np.track.title]);
+  useEffect(() => clearFallback, []);
   const seek = useDebounced((ms: number) => {
     onSeek(ms);
-    setTimeout(() => setDrag(null), 2500); // fallback if the server never confirms
+    clearFallback();
+    fallback.current = setTimeout(() => setDrag(null), 2500); // if the server never confirms
   });
   return (
     <div className="np-scrub">
@@ -145,6 +155,7 @@ function Scrubber({ np, canSeek, onSeek }: { np: NP; canSeek: boolean; onSeek: (
         style={{ ["--pct" as string]: `${pct}%` }}
         onChange={(e) => {
           const v = Number(e.target.value);
+          clearFallback(); // a new drag must not be cleared by an older seek's timer
           setDrag(v);
           seek.later(v);
         }}
@@ -348,7 +359,7 @@ function Links({ s, clock }: { s: StreamStats | null; clock: ReturnType<typeof u
   return (
     <>
       <div className="section-title">Clock sync &amp; subscribers</div>
-      <div className="card pad small">
+      <div className="card pad small np-clock">
         <div className="kv">
           <span className="muted">This phone ↔ mirror</span>
           <span>

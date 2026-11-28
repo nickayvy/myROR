@@ -292,7 +292,7 @@ Module.register("MMM-Stylist", {
 		const set = (sel, text) => { const n = el.querySelector(sel); if (n) n.textContent = text; };
 		set(".np-pos", this.fmtTime(pos));
 		set(".np-left", dur > 0 ? `-${this.fmtTime(dur - pos)}` : "");
-		set(".np-state", this.np.playback.state === "paused" ? "Paused" : "");
+		set(".np-state", this.np.playback.state === "playing" ? "" : "Paused");
 	},
 
 	sparkline (data, target) {

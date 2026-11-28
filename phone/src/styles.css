@@ -430,3 +430,4 @@ textarea.input { min-height: 96px; resize: vertical; line-height: 1.4; }
 }
 .np-scrub input[type="range"]::-webkit-slider-thumb, .np-slider input[type="range"]::-webkit-slider-thumb { background: #fff; border: 1px solid rgba(0, 0, 0, 0.3); }
 .np-scrub input[type="range"]::-moz-range-thumb, .np-slider input[type="range"]::-moz-range-thumb { background: #fff; border: 1px solid rgba(0, 0, 0, 0.3); }
+@media (max-width: 360px) { .np-clock .kv { grid-template-columns: 1fr; gap: 2px 0; } .np-clock .kv span:nth-child(even) { margin-bottom: 8px; } }

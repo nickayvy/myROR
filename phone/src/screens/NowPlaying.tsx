@@ -416,7 +416,13 @@ export function NowPlayingScreen() {
         <Artwork url={null} title="" size={160} />
         <h2>Nothing playing</h2>
         <p className="muted small">
-          {np.source === "airplay" ? "On your iPhone, open Control Center → AirPlay and pick the mirror. Anything you play will show here and on the mirror." : "The stream lab is stopped."}
+          {np.source === "airplay"
+            ? "On your iPhone, open Control Center → AirPlay and pick the mirror. Anything you play will show here and on the mirror."
+            : np.source === "spotify"
+              ? stats?.note && /sign|expired/i.test(stats.note)
+                ? `${stats.note}. Sign in from the Pi (see the Now Playing README).`
+                : "Play something on Spotify, on any device. It shows here and on the mirror while you're at it; the sound stays on your phone."
+              : "The stream lab is stopped."}
         </p>
       </div>
     );
@@ -433,11 +439,20 @@ export function NowPlayingScreen() {
           {np.controls ? <Transport np={np} busy={busy} act={(c) => void act(c)} /> : <p className="tiny center">Control playback from the app on your phone.</p>}
           <div className="np-route">
             <span className={`state-dot ${np.playback.state === "playing" ? "live" : ""}`} aria-hidden />
-            {np.peer.name || "Unknown device"} → Mirror · {np.transport}
+            {np.source === "spotify" ? `${np.peer.name || "Spotify"} · ${np.transport}` : `${np.peer.name || "Unknown device"} → Mirror · ${np.transport}`}
           </div>
         </div>
-        <div className="section-title">Stream</div>
-        {stats ? <StreamPanel s={stats} airplay={np.source === "airplay"} /> : <div className="card pad muted small">Waiting for the first measurement…</div>}
+        <div className="section-title">{np.source === "spotify" ? "Spotify" : "Stream"}</div>
+        {np.source === "spotify" ? (
+          <div className="np-grid">
+            <Stat label="API round trip" value={fmt(stats?.rtt_ms, 0)} unit="ms" t={tone(stats?.rtt_ms, 300, 1000)} hint="Time for the mirror's last request to Spotify's Web API" />
+            <Stat label="Playing on" value={np.peer.name || "—"} hint="The device Spotify reports as playing" />
+          </div>
+        ) : stats ? (
+          <StreamPanel s={stats} airplay={np.source === "airplay"} />
+        ) : (
+          <div className="card pad muted small">Waiting for the first measurement…</div>
+        )}
         {stats?.note && <div className="tiny mt">{stats.note}</div>}
       </>
     );

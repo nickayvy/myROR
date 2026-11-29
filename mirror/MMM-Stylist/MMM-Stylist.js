@@ -123,7 +123,9 @@ Module.register("MMM-Stylist", {
 				if (this.np && p.state.source === this.np.source && p.state.version < this.np.version && p.state.server_time_ms <= this.np.server_time_ms) break;
 				this.np = p.state;
 				this.npOffset = p.offset || 0;
-				if (this.np.active && this.np.playback.state === "playing") this.setPresent(true);
+				// Music at the mirror (AirPlay, the stream lab) wakes it; Spotify may be playing
+				// in the car or at work, so it only shows while someone is here.
+				if (this.np.active && this.np.playback.state === "playing" && this.np.source !== "spotify") this.setPresent(true);
 				this.renderNowPlaying();
 				break;
 			case "NP_STATS":
@@ -315,6 +317,14 @@ Module.register("MMM-Stylist", {
 		const n = (v, d = 0) => (v == null || !isFinite(v) ? "—" : Number(v).toFixed(d));
 		const bad = (v, warn, worse) => (v == null ? "" : v >= worse ? "bad" : v >= warn ? "warn" : "");
 		const who = this.np.peer && this.np.peer.name ? this.esc(this.np.peer.name) : "Phone";
+		if (this.np.source === "spotify") {
+			// nothing streams to the mirror: show the API round trip, not a stream
+			el.innerHTML = `
+			<div class="np-kv"><span>Spotify API RTT <b>${n(s.rtt_ms)}</b> ms</span></div>
+			<div class="np-route">${who} · Spotify</div>`;
+			el.hidden = false;
+			return;
+		}
 		el.innerHTML = `
 			<div class="np-rate"><b>${n(s.bitrate_kbps)}</b> kbps${s.target_kbps ? ` <span class="np-dim">/ ${n(s.target_kbps)}</span>` : ""}</div>
 			${this.sparkline((s.history_kbps || []).slice(-40), s.target_kbps)}

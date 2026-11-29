@@ -68,6 +68,13 @@ class NowPlayingService:
 
             pipe = self.services.settings.shairport_metadata_pipe
             self.source = AirPlaySource(pipe, self.artwork, self.changed)
+        elif self.mode == "spotify":
+            from nowplaying.spotify import SpotifySource
+
+            st = self.services.settings
+            self.source = SpotifySource(st.spotify_client_id, st.spotify_redirect_uri,
+                                        st.local_data_dir / "spotify" / "token.json",
+                                        self.artwork, self.changed)
         else:
             return
         try:
@@ -78,7 +85,7 @@ class NowPlayingService:
                 await self.source.stop()
             self.source = None
             return
-        name = "Stream lab" if self.mode == "sim" else "AirPlay sender"
+        name = {"sim": "Stream lab", "spotify": "Spotify"}.get(self.mode, "AirPlay sender")
         self.registry.join(SOURCE_ID, "source", name, mono_ms(), expected_ms=1000.0)
         self._task = asyncio.create_task(self._stats_loop(), name="nowplaying.stats")
         log.info("now playing: source=%s", self.mode)

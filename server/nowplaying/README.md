@@ -81,12 +81,40 @@ Network lab changes them live.
 Not yet verified on real hardware: that iOS music apps use AirPlay 2 *buffered* audio over TCP
 to shairport-sync (so `ss` sees it), cover-art sizes, and `prgr` timing on a real stream.
 
+## Spotify (`NOWPLAYING_SOURCE=spotify`)
+
+The audio stays on the phone: the mirror polls Spotify's Web API (`GET /v1/me/player`) for
+what is playing on any device. Title, artist, album, cover art and a locally run progress
+bar; no stream is measured, so the stats show only the API round trip. Chosen by the user
+on 2026-11-28 because AirPlay moves the sound to the mirror, which has no speaker.
+
+- **Requirements (Spotify, Feb 2026 Development Mode):** the app owner needs Premium; up to
+  5 users; `GET /me/player` and `/me/player/currently-playing` remain available.
+- **Polling:** every 3 s while playing (sooner at the end of a track), 15 s otherwise, and
+  nothing at all until someone has signed in. Changes are broadcast only on a new track,
+  play/pause or a seek. Paused for 5 minutes hides the card.
+- **Waking the mirror:** a Spotify song does not wake a blanked mirror (it may be playing in
+  the car); the card shows while someone is in front of it. AirPlay still wakes it.
+- **Tokens:** PKCE, no client secret. Stored in `<LOCAL_DATA_DIR>/spotify/token.json`
+  (0600). Refresh tokens last six months; after that the phone screen asks to sign in again.
+
+Setup:
+
+1. developer.spotify.com → Dashboard → Create app. Redirect URI exactly
+   `http://127.0.0.1:8000/api/spotify/callback`; API: Web API. Copy the Client ID.
+2. In the Pi's `.env`: `NOWPLAYING_SOURCE=spotify` and `SPOTIFY_CLIENT_ID=<id>`; restart
+   mirror-api.
+3. Sign in once. Spotify only allows http redirects to 127.0.0.1, so tunnel from a computer:
+   `ssh -N -L 8000:127.0.0.1:8000 nick@raspberrypi.local`, then open
+   `http://127.0.0.1:8000/api/spotify/login` in that computer's browser. The routes are
+   localhost-only (`mirror_api/routers/spotify.py`); `GET /api/spotify/status` checks it.
+
 ## Files
 
 `model.py` wire models · `meter.py` RFC 3550 receiver measurements · `lab.py` stream lab +
 NetEm + ABR · `shairport.py` metadata pipe · `tcpinfo.py` `ss` sampler · `artwork.py`
 content-addressed cover art · `service.py` state, broadcasts, client links ·
-`../mirror_api/routers/nowplaying*.py` HTTP API · tests in `../tests/nowplaying/`.
+`spotify.py` Spotify Web API source · `../mirror_api/routers/nowplaying*.py` and `spotify.py` HTTP API · tests in `../tests/nowplaying/`.
 
 Sources: [shairport-sync](https://github.com/mikebrady/shairport-sync),
 [its metadata/MQTT notes](https://github.com/mikebrady/shairport-sync/blob/master/MQTT.md),

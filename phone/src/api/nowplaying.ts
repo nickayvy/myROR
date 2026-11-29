@@ -27,7 +27,7 @@ export interface Playback {
   rate: number;
 }
 export interface NowPlaying {
-  source: "off" | "sim" | "airplay";
+  source: "off" | "sim" | "airplay" | "spotify";
   active: boolean;
   track: Track;
   playback: Playback;

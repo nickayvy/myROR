@@ -51,7 +51,7 @@ class Peer(BaseModel):
 
 
 class NowPlaying(BaseModel):
-    source: Literal["off", "sim", "airplay"] = "off"
+    source: Literal["off", "sim", "airplay", "spotify"] = "off"
     active: bool = False  # false: hide the card
     track: Track = Field(default_factory=Track)
     playback: Playback = Field(default_factory=Playback)

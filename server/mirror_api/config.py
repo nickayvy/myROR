@@ -100,9 +100,14 @@ class Settings(BaseSettings):
     face_blur: bool = False
 
     # Now Playing on the mirror (nowplaying/). auto: the simulated stream lab with mock
-    # hardware, AirPlay (shairport-sync's metadata pipe) on the Pi. off: no card at all.
-    nowplaying_source: Literal["auto", "off", "sim", "airplay"] = "auto"
+    # hardware, AirPlay (shairport-sync's metadata pipe) on the Pi. spotify: poll Spotify's
+    # Web API (audio stays on the phone; nowplaying/spotify.py). off: no card at all.
+    nowplaying_source: Literal["auto", "off", "sim", "airplay", "spotify"] = "auto"
     shairport_metadata_pipe: Path = Path("/tmp/shairport-sync-metadata")
+    # Spotify developer app (Development Mode; the owner needs Premium). PKCE, so no secret.
+    # The redirect must be registered in the app exactly as written here.
+    spotify_client_id: str = ""
+    spotify_redirect_uri: str = "http://127.0.0.1:8000/api/spotify/callback"
 
     # Not in .env.example on purpose: internal knobs with safe defaults.
     db_pool_max_size: int = Field(default=5, ge=1)

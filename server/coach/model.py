@@ -153,6 +153,7 @@ class FalChat:
 
     async def chat(self, messages: list[Message], *, schema: dict[str, Any] | None,
                    max_tokens: int, temperature: float) -> str:
+        self.last_usage = {}  # set again only if this call reaches fal and is billed
         body: dict[str, Any] = {"model": self.model, "messages": messages,
                                 "max_tokens": max_tokens, "temperature": temperature}
         if schema is not None:

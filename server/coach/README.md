@@ -284,6 +284,16 @@ which is what the mirror needs.
 
 ---
 
+## Spend tracking
+
+With `COACH_LLM=fal`, every paid model call (each turn attempt, retries included, and each
+background summary) is written to the spend ledger as provider `fal`, purpose
+`coach.turn` or `coach.summary`, using the cost fal reports in `usage.cost`. It counts
+against the same monthly cap as everything else. Before each turn the coach checks the
+cap; once it is reached it answers with a short "out of AI budget" line and makes no call.
+A ledger or database failure never blocks a turn: the call goes ahead and the failure is
+logged. Local (Ollama) and fake models are not recorded, since they cost nothing.
+
 ## 5. Not verified yet
 
 - Only Qwen3 1.7B was run on the Pi (section 1). Ollama accepted the full schema

@@ -220,3 +220,93 @@ def test_system_prompt_stays_small():
     # The prefix is evaluated on a Pi 4 CPU after every model load. Keep it lean.
     from coach.memory import estimate_tokens
     assert estimate_tokens(SYSTEM_PROMPT) < 1000
+
+
+# ---------- spend tracking ----------
+
+class PricedChat(FakeChat):
+    """FakeChat that reports a cost for every call, like FalChat."""
+
+    async def chat(self, messages, *, schema, max_tokens, temperature):
+        out = await super().chat(messages, schema=schema, max_tokens=max_tokens,
+                                 temperature=temperature)
+        self.last_usage = {"cost": 0.0004, "prompt_tokens": 900, "completion_tokens": 40}
+        return out
+
+
+def priced(replies, **kw):
+    agent, _, sink, clock = make(**kw)
+    model = PricedChat(replies)
+    agent.model = model
+    recorded = []
+
+    async def on_usage(usage, purpose):
+        recorded.append((purpose, usage["cost"]))
+
+    agent._on_usage = on_usage
+    return agent, model, recorded
+
+
+async def test_every_paid_call_is_recorded_once_including_retries():
+    agent, model, recorded = priced(["not json", turn("Morning!")])
+    reply = await agent.handle_text("hi")
+    assert reply.say == "Morning!"
+    assert recorded == [("turn", 0.0004), ("turn", 0.0004)]  # the bad attempt was billed too
+    assert model.last_usage == {}
+
+
+async def test_summary_calls_are_recorded_as_summary():
+    long = "x" * 300
+    agent, model, recorded = priced([turn(long), turn(long), turn(long), "They agreed."],
+                                    budget=300)
+    for t in ("a", "b", "c"):
+        await agent.handle_text(t)
+    await agent._compactor
+    assert [p for p, _ in recorded] == ["turn", "turn", "turn", "summary"]
+
+
+async def test_a_broken_ledger_never_breaks_a_turn():
+    agent, _, _ = priced([turn("Still here.")])
+
+    async def boom(usage, purpose):
+        raise RuntimeError("database down")
+
+    agent._on_usage = boom
+    assert (await agent.handle_text("hi")).say == "Still here."
+
+
+async def test_budget_gate_skips_the_model_and_says_why():
+    from coach.agent import BUDGET_SAY
+    agent, model, recorded = priced([turn("should not be used")])
+
+    async def no():
+        return False
+
+    agent._budget_ok = no
+    reply = await agent.handle_text("hi")
+    assert reply.say == BUDGET_SAY and reply.fallback and reply.actions == []
+    assert model.calls == [] and recorded == []
+
+
+async def test_budget_check_failure_allows_the_turn():
+    agent, _, _ = priced([turn("Morning!")])
+
+    async def broken():
+        raise RuntimeError("ledger unreachable")
+
+    agent._budget_ok = broken
+    assert (await agent.handle_text("hi")).say == "Morning!"
+
+
+async def test_spend_hooks_write_the_ledger_and_enforce_the_cap(app, db):
+    from coach import _spend_hooks
+    services = app.state.services
+    on_usage, budget_ok = _spend_hooks(services, "google/gemini-2.5-flash")
+    await on_usage({"cost": 0.0004, "prompt_tokens": 900, "completion_tokens": 40}, "turn")
+    row = await db.fetchrow("SELECT provider, model, purpose, est_usd, units FROM api_spend"
+                            " WHERE purpose = 'coach.turn'")
+    assert row["provider"] == "fal" and row["model"] == "google/gemini-2.5-flash"
+    assert float(row["est_usd"]) == 0.0004 and row["units"] == {"in": 900, "out": 40}
+    assert await budget_ok() is True
+    services.spend.caps[services.spend.ledger] = 0.0001  # already over this tiny cap
+    assert await budget_ok() is False

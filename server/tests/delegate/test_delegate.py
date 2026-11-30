@@ -176,7 +176,7 @@ async def test_missing_google_token_asks_the_user(app, authed, tmp_path):
     await authed.post("/api/delegate", json={"task": "Email Sarah", "kind": "email_draft"})
     await services.jobs.wait_idle()
     [t] = (await authed.get("/api/delegate")).json()
-    assert t["status"] == "needs_you" and "school email" in t["summary"]
+    assert t["status"] == "needs_you" and "Gmail sign-in expired" in t["summary"]
 
 
 async def test_send_requires_a_device_token(wired, remote):

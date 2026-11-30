@@ -6,6 +6,10 @@
 Wire format, every message: {"type": str, "data": any, "at": ISO-8601}.
 Event names are dotted, `<area>.<what>`. Clients may send {"type": "ping"} and get
 {"type": "pong"}.
+
+Topics: high-rate events are only sent to clients that asked for them. A client sends
+{"type": "subscribe", "topics": ["nowplaying"]} (or "unsubscribe"); broadcast(...,
+topic="nowplaying") then reaches only those clients. Events without a topic go to everyone.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ class WsClient:
     ws: WebSocket
     kind: ClientKind
     device_id: str | None = None
+    topics: set[str] = field(default_factory=set)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -56,11 +61,16 @@ class Hub:
     def envelope(type_: str, data: Any = None) -> dict[str, Any]:
         return WsEvent(type=type_, data=data, at=datetime.now(UTC)).model_dump(mode="json")
 
-    async def broadcast(self, type_: str, data: Any = None, *, audience: Audience = "all") -> int:
+    def subscribers(self, topic: str) -> int:
+        return sum(1 for c in self._clients if topic in c.topics)
+
+    async def broadcast(self, type_: str, data: Any = None, *, audience: Audience = "all",
+                        topic: str | None = None) -> int:
         """Send to every matching client; returns how many received it. Dead clients
         are dropped. Never raises."""
         msg = self.envelope(type_, data)
-        targets = [c for c in self._clients if audience == "all" or c.kind == audience]
+        targets = [c for c in self._clients if (audience == "all" or c.kind == audience)
+                   and (topic is None or topic in c.topics)]
         results = await asyncio.gather(*(self._send(c, msg) for c in targets))
         return sum(results)
 

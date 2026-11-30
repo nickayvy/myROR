@@ -89,10 +89,25 @@ class Settings(BaseSettings):
 
     hardware: Literal["mock", "pi"] = "mock"
 
+    # Base URL the pairing QR points phones at, e.g. the Pi's Tailscale name
+    # "https://mirror.tail1234.ts.net". Empty: this machine's LAN address and port. Use the
+    # same address at home and away: the phone app's token is stored per address.
+    phone_base_url: str = ""
+
     # FACE_BLUR=on|off (default off, U37). On: photos.storage_key is the blurred copy
     # and photos.original_key the original. Off: storage_key is the original,
     # face_blurred=false, original_key null.
     face_blur: bool = False
+
+    # Now Playing on the mirror (nowplaying/). auto: the simulated stream lab with mock
+    # hardware, AirPlay (shairport-sync's metadata pipe) on the Pi. spotify: poll Spotify's
+    # Web API (audio stays on the phone; nowplaying/spotify.py). off: no card at all.
+    nowplaying_source: Literal["auto", "off", "sim", "airplay", "spotify"] = "auto"
+    shairport_metadata_pipe: Path = Path("/tmp/shairport-sync-metadata")
+    # Spotify developer app (Development Mode; the owner needs Premium). PKCE, so no secret.
+    # The redirect must be registered in the app exactly as written here.
+    spotify_client_id: str = ""
+    spotify_redirect_uri: str = "http://127.0.0.1:8000/api/spotify/callback"
 
     # Not in .env.example on purpose: internal knobs with safe defaults.
     db_pool_max_size: int = Field(default=5, ge=1)
@@ -124,6 +139,14 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_is_none(cls, v):
         return None if v == "" else v
+
+    @field_validator("phone_base_url")
+    @classmethod
+    def _check_base_url(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        if v and not re.match(r"^https?://[^/\s?#]+$", v):
+            raise ValueError("PHONE_BASE_URL must look like http(s)://host[:port], no path")
+        return v
 
     @field_validator("precompute_time")
     @classmethod
@@ -169,6 +192,12 @@ class Settings(BaseSettings):
     def dev_controls(self) -> bool:
         """Dev-only routes that drive the mock hardware from outside the process."""
         return self.app_env == "dev" and self.hardware == "mock"
+
+    @property
+    def nowplaying_mode(self) -> str:
+        if self.nowplaying_source != "auto":
+            return self.nowplaying_source
+        return "sim" if self.hardware == "mock" else "airplay"
 
     @property
     def db_configured(self) -> bool:

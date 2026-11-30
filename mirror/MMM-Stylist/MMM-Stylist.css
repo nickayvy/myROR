@@ -131,3 +131,48 @@
 }
 .stylist-cover-banner[hidden] { display: none; }
 @keyframes stylist-pulse { 50% { background: #e09000; } }
+
+/* now playing: like the iOS lock-screen media card, light on black. The artwork is the
+   only bright area and is kept small so the mirror still reads as a mirror. */
+.stylist-np { width: 620px; margin: 0 auto 40px; text-align: left; transition: opacity 0.6s ease; }
+.stylist-np.paused { opacity: 0.55; }
+.np-card { display: flex; align-items: center; gap: 28px; }
+.np-art { width: 150px; height: 150px; border-radius: 18px; object-fit: cover; flex: none; background: #1a1a1a; }
+.np-art-none { display: flex; align-items: center; justify-content: center; font-size: 64px; color: #555; }
+.np-body { flex: 1; min-width: 0; }
+.np-title { font-size: 38px; font-weight: 500; line-height: 1.15; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-artist { font-size: 28px; font-weight: 300; color: #a8a8a8; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-bar { height: 6px; border-radius: 3px; background: #333; margin-top: 18px; overflow: hidden; }
+.np-bar span { display: block; height: 100%; width: 0; background: #e8e8e8; border-radius: 3px; transition: width 0.5s linear; }
+.np-times { display: flex; justify-content: space-between; font-size: 20px; color: #8a8a8a; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.np-stats { margin-top: 22px; padding-top: 16px; border-top: 1px solid #222; font-size: 22px; color: #9a9a9a; display: grid; grid-template-columns: auto 1fr; column-gap: 18px; row-gap: 8px; align-items: center; }
+.np-stats[hidden] { display: none !important; }
+.np-rate { color: #ddd; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.np-rate b { font-size: 30px; font-weight: 500; color: #fff; }
+.np-dim { color: #666; }
+.np-spark { width: 100%; height: 30px; }
+.np-spark polyline { fill: none; stroke: #cfcfcf; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.np-spark line { stroke: #555; stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.np-kv { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 22px; font-variant-numeric: tabular-nums; }
+.np-kv b { color: #e6e6e6; font-weight: 500; }
+.np-kv .warn b { color: #ffc966; }
+.np-kv .bad b { color: #ff8a80; }
+.np-route { grid-column: 1 / -1; font-size: 18px; color: #6f6f6f; }
+
+/* now playing: legibility + stability fixes (viewed from 1-2 m; keep text steady, no jumps) */
+.stylist-np.paused { opacity: 0.8; }
+.stylist-np.paused .np-art, .stylist-np.paused .np-bar { opacity: 0.55; }
+.np-artist { color: #b5b5b5; min-height: 1.2em; }
+.np-times { font-size: 24px; color: #a0a0a0; }
+.np-times span { min-width: 90px; }
+.np-times .np-state { flex: 1; text-align: center; color: #d0d0d0; letter-spacing: 0.06em; text-transform: uppercase; }
+.np-times .np-left { text-align: right; }
+.np-stats { font-size: 26px; color: #b0b0b0; grid-template-columns: 210px 1fr; }
+.np-rate b { display: inline-block; min-width: 3ch; text-align: right; }
+.np-dim { color: #8c8c8c; }
+.np-kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; }
+.np-kv span { white-space: nowrap; }
+.np-kv .warn::after, .np-kv .bad::after { content: " ▲"; font-size: 0.7em; }
+.np-kv .bad::after { content: " ▲▲"; }
+.np-route { font-size: 22px; color: #909090; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .stylist-np, .np-bar span { transition: none; } }

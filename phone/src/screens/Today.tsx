@@ -4,6 +4,7 @@ import type { Checkin, OutfitView, OutfitsPayload, PhotoStatus, TodayPayload, We
 import { Banner, Empty, Img, LoadError, Spinner, label, timeOf } from "../components/ui";
 import { toast, useLoad, useWsEvent } from "../lib/hooks";
 import { navigate } from "../lib/router";
+import { MiniPlayer } from "./NowPlaying";
 
 const CONDITION: Record<string, [string, string]> = {
   clear: ["☀️", "Clear"],
@@ -179,6 +180,8 @@ export function Today() {
           📷 Mirror photo
         </button>
       </div>
+
+      <MiniPlayer />
 
       {today.error && !t ? (
         <LoadError

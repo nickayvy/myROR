@@ -45,11 +45,13 @@ class Services:
 
     # Per-process state owned by feature packages (created on first use by their own
     # accessors: integrations.today.get_state, recommender.service._state,
-    # capture.get_machine, mirror_api.presence.get_watcher).
+    # capture.get_machine, mirror_api.presence.get_watcher, nowplaying.get_service).
     integrations: Any = None
     recommender: Any = None
     capture: Any = None
     presence: Any = None
+    nowplaying: Any = None
+    netmon: Any = None
 
     # Names accepted in create_app(overrides=...)
     OVERRIDABLE = ("db", "storage", "spend", "llm", "hub", "hardware", "auth",

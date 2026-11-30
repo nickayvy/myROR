@@ -1,15 +1,17 @@
+import type { ReactNode } from "react";
+import { Icon } from "../components/ui";
 import { navigate } from "../lib/router";
 
 // Everything closet-related lives behind this one tab while the app focuses on the coach
 // and task hand-off (2026-11-29). The screens themselves are unchanged.
-const ROWS: [string, string, string][] = [
-  ["👕", "Today's outfits", "/outfits"],
-  ["🗂️", "My clothes", "/closet"],
-  ["➕", "Add clothes", "/add"],
-  ["📥", "Review new items", "/inbox"],
-  ["🧍", "Check in what I'm wearing", "/checkin"],
-  ["📷", "Mirror photo", "/capture"],
-  ["✨", "Style profile", "/style"],
+const ROWS: [ReactNode, string, string][] = [
+  [Icon.outfits, "Today's outfits", "/outfits"],
+  [Icon.clothes, "My clothes", "/closet"],
+  [Icon.add, "Add clothes", "/add"],
+  [Icon.inbox, "Review new items", "/inbox"],
+  [Icon.checkin, "Check in what I'm wearing", "/checkin"],
+  [Icon.camera, "Mirror photo", "/capture"],
+  [Icon.style, "Style profile", "/style"],
 ];
 
 /** Paths that belong to the Closet tab (for highlighting it). */
@@ -25,7 +27,7 @@ export function Wardrobe({ inboxCount = 0 }: { inboxCount?: number }) {
       <div className="list mt">
         {ROWS.map(([icon, text, to]) => (
           <button key={to} className="list-row chev" onClick={() => navigate(to)}>
-            <span aria-hidden style={{ width: 28, textAlign: "center" }}>
+            <span className="row-icon" aria-hidden>
               {icon}
             </span>
             <span className="grow">{text}</span>

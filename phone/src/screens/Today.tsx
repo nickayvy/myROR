@@ -25,8 +25,11 @@ function temp(w: WeatherSnapshot, c: number | null | undefined): string {
 function Weather({ w }: { w: WeatherSnapshot | null | undefined }) {
   if (!w)
     return (
-      <div className="card pad muted small">
-        No weather yet. Set a location on the mirror (WEATHER_LAT / WEATHER_LON) and it will appear here.
+      <div className="card pad">
+        <div className="small">No weather yet. It appears once the mirror knows where it is.</div>
+        <div className="tiny mt">
+          Set <span className="mono">WEATHER_LAT</span> and <span className="mono">WEATHER_LON</span> in the mirror's <span className="mono">.env</span>.
+        </div>
       </div>
     );
   const [icon, cond] = CONDITION[w.condition || "unknown"] ?? CONDITION.unknown;
@@ -64,16 +67,8 @@ export function Today({ taskCount = 0 }: { taskCount?: number }) {
 
   return (
     <div className="page">
-      <div className="row-between">
-        <div>
-          <div className="tiny" style={{ textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}>
-            {dateLabel}
-          </div>
-          <h1 className="large-title" style={{ marginTop: 2 }}>
-            Today
-          </h1>
-        </div>
-      </div>
+      <h1 className="large-title">Today</h1>
+      <p className="today-date">{dateLabel}</p>
 
       {today.error && !t ? (
         <LoadError
@@ -115,14 +110,16 @@ export function Today({ taskCount = 0 }: { taskCount?: number }) {
           <div className="section-title">Coach's to-dos</div>
           <div className="list">
             {coach.data.todos.filter((x) => !x.done).length === 0 ? (
-              <div className="event muted small">Nothing yet. Tell the mirror what today needs.</div>
+              <div className="event muted small">Nothing yet. Tell the mirror what today needs, and it'll keep the list here.</div>
             ) : (
               coach.data.todos
                 .filter((x) => !x.done)
+                .sort((a, b) => Number(b.priority === "high") - Number(a.priority === "high"))
                 .map((x) => (
-                  <div className="event" key={x.title}>
-                    <div className="time">{x.priority === "high" ? "Top" : ""}</div>
-                    <div className="grow">{x.title}</div>
+                  <div className={`todo ${x.priority === "high" ? "high" : ""}`} key={x.title}>
+                    <span className="dot" aria-hidden />
+                    <span className="grow">{x.title}</span>
+                    {x.priority === "high" && <span className="prio">Top priority</span>}
                   </div>
                 ))
             )}

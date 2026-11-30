@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, errorMessage } from "../api/client";
 import type { DelegatedTask } from "../api/types";
-import { Empty, LoadError, Loading, Sheet, Spinner, relTime } from "../components/ui";
+import { Empty, Icon, LoadError, Loading, Sheet, Spinner, relTime } from "../components/ui";
 import { toast, useLoad } from "../lib/hooks";
 
 const GMAIL_DRAFTS = "https://mail.google.com/mail/u/0/#drafts";
@@ -47,13 +47,10 @@ function DraftCard({ t, onDone }: { t: DelegatedTask; onDone: () => void }) {
 
   return (
     <div className="card pad" style={{ marginBottom: 12 }}>
-      <div className="row-between">
-        <span className="chip warn">Needs your OK</span>
-        <span className="muted" style={{ fontSize: 13 }}>
-          {relTime(t.updated_at)}
-        </span>
+      <div className="draft-head">
+        <p>{t.summary || t.task}</p>
+        <time dateTime={t.updated_at}>{relTime(t.updated_at)}</time>
       </div>
-      <p style={{ margin: "10px 0 12px" }}>{t.summary || t.task}</p>
       <div className="draft-meta">
         <span>To</span>
         <b>{d.to}</b>
@@ -65,7 +62,7 @@ function DraftCard({ t, onDone }: { t: DelegatedTask; onDone: () => void }) {
       </div>
       {!open && d.body.split("\n").length + d.body.length / 60 > 5 && (
         <button className="btn plain" style={{ paddingLeft: 0 }} onClick={() => setOpen(true)}>
-          Show all
+          Show full email
         </button>
       )}
       <div className="btn-row mt">
@@ -76,9 +73,11 @@ function DraftCard({ t, onDone }: { t: DelegatedTask; onDone: () => void }) {
           Edit in Gmail
         </a>
       </div>
-      <button className="btn danger block mt" disabled={!!busy} onClick={() => act("discard")}>
-        {busy === "discard" ? <Spinner small /> : "Discard draft"}
-      </button>
+      <div className="center" style={{ marginTop: 4 }}>
+        <button className="btn plain danger" disabled={!!busy} onClick={() => act("discard")}>
+          {busy === "discard" ? <Spinner small /> : "Discard draft"}
+        </button>
+      </div>
 
       {confirm && (
         <Sheet title="Send this email?" onClose={() => setConfirm(false)}>
@@ -179,7 +178,7 @@ export function Tasks() {
       {tasks.loading && !tasks.data ? (
         <Loading />
       ) : all.length === 0 ? (
-        <Empty icon="✉️" title="Nothing handed off yet">
+        <Empty icon={Icon.tasks} title="Nothing handed off yet">
           Tell the mirror something like "email Sarah about the invoice", or type it above.
         </Empty>
       ) : (

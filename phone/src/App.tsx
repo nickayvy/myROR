@@ -19,6 +19,8 @@ import { Settings } from "./screens/Settings";
 import { Outfits } from "./screens/Outfits";
 import { WARDROBE_PATHS, Wardrobe } from "./screens/Wardrobe";
 import { Tasks, pendingCount, useTasks } from "./screens/Tasks";
+import { NowPlayingScreen } from "./screens/NowPlaying";
+import { NetworkScreen } from "./screens/Network";
 
 function useToken() {
   return useSyncExternalStore(onTokenChange, getToken);
@@ -26,10 +28,10 @@ function useToken() {
 
 // The app is coach-first (2026-11-29): the closet features sit behind one tab for now.
 const TABS = [
-  { path: "/", label: "Today", icon: Icon.today, match: (p: string) => p === "/" },
+  { path: "/", label: "Today", icon: Icon.today, match: (p: string) => p === "/" || p.startsWith("/nowplaying") },
   { path: "/tasks", label: "Tasks", icon: Icon.tasks, match: (p: string) => p.startsWith("/tasks") },
   { path: "/wardrobe", label: "Closet", icon: Icon.closet, match: (p: string) => WARDROBE_PATHS.some((x) => p === x || p.startsWith(x + "/")) },
-  { path: "/settings", label: "Settings", icon: Icon.settings, match: (p: string) => p.startsWith("/settings") || p === "/more" },
+  { path: "/settings", label: "Settings", icon: Icon.settings, match: (p: string) => p.startsWith("/settings") || p.startsWith("/network") || p === "/more" },
 ];
 
 function TabBar({ path, inboxCount, taskCount }: { path: string; inboxCount: number; taskCount: number }) {
@@ -111,6 +113,8 @@ export function App() {
   else if (path === "/tasks") screen = <Tasks />;
   else if (path === "/wardrobe") screen = <Wardrobe inboxCount={inboxCount} />;
   else if (path === "/outfits") screen = <Outfits />;
+  else if (path === "/nowplaying") screen = <NowPlayingScreen />;
+  else if (path === "/network") screen = <NetworkScreen />;
   else if (path === "/more") screen = <Settings />;
   else screen = <Today taskCount={taskCount} />;
 

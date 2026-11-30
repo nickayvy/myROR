@@ -254,6 +254,19 @@ export const Icon = {
       <path d="M18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z" />
     </svg>
   ),
+  network: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M3 9.5a13 13 0 0 1 18 0M6 13a8 8 0 0 1 12 0M9 16.5a3.5 3.5 0 0 1 6 0" />
+      <circle cx="12" cy="19.5" r="0.6" fill="currentColor" />
+    </svg>
+  ),
+  music: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M9 17.5V5.5l11-2v12" />
+      <circle cx="6.5" cy="17.5" r="2.5" />
+      <circle cx="17.5" cy="15.5" r="2.5" />
+    </svg>
+  ),
   more: (
     <svg viewBox="0 0 24 24" fill="currentColor">
       <circle cx="5" cy="12" r="1.8" />

@@ -3,6 +3,7 @@ import type { CoachState, TodayPayload, WeatherSnapshot } from "../api/types";
 import { Banner, LoadError, label, timeOf } from "../components/ui";
 import { useLoad, useWsEvent } from "../lib/hooks";
 import { navigate } from "../lib/router";
+import { MiniPlayer } from "./NowPlaying";
 
 const CONDITION: Record<string, [string, string]> = {
   clear: ["☀️", "Clear"],
@@ -69,6 +70,8 @@ export function Today({ taskCount = 0 }: { taskCount?: number }) {
     <div className="page">
       <h1 className="large-title">Today</h1>
       <p className="today-date">{dateLabel}</p>
+
+      <MiniPlayer />
 
       {today.error && !t ? (
         <LoadError

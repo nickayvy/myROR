@@ -46,7 +46,7 @@ ROUTERS_PACKAGE = "mirror_api.routers"
 JOB_PACKAGES = ("pipeline", "recommender", "integrations", "capture", "delegate")
 # Startup order; shutdown runs in reverse.
 FEATURE_PACKAGES = ("integrations", "recommender", "pipeline", "capture", "mirror_api.presence",
-                    "coach")
+                    "netmon", "nowplaying", "coach")
 _GUARDS = {"device": [Depends(require_device)], "localhost": [Depends(require_localhost)],
            "none": []}
 

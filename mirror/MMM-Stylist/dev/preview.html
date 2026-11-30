@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- Dev preview of MMM-Stylist's Now Playing card without MagicMirror or a Pi.
+     Open this file directly in a browser on the machine running mirror-api:
+       file:///.../mirror/MMM-Stylist/dev/preview.html?api=127.0.0.1:8000
+     It stubs MagicMirror's Module/MM/Log globals and plays node_helper's part: one
+     WebSocket to mirror-api (from localhost, so no token), subscribed to "nowplaying". -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>MMM-Stylist preview</title>
+<link rel="stylesheet" href="../MMM-Stylist.css">
+<style>
+  html, body { margin: 0; background: #000; color: #fff; font-family: "Roboto Condensed", "Helvetica Neue", Arial, sans-serif; }
+  #frame { width: 1080px; height: 1920px; position: relative; overflow: hidden; transform-origin: 0 0; }
+  .region { position: absolute; left: 0; right: 0; }
+  .lower_third { top: 1000px; }
+  #clock { position: absolute; top: 60px; left: 60px; font-size: 90px; font-weight: 200; }
+</style>
+</head>
+<body>
+<div id="frame">
+  <div id="clock">7:42</div>
+  <div class="region lower_third" id="mod"></div>
+</div>
+<script>
+  window.Log = console;
+  const modules = [];
+  window.MM = { getModules: () => ({ enumerate: (f) => modules.forEach(f) }) };
+  window.Module = {
+    register(name, def) {
+      const m = Object.assign({ name, config: {}, hide() {}, show() {} }, def);
+      m.config = Object.assign({}, def.defaults);
+      m.sendSocketNotification = (n, p) => helper(n, p);
+      modules.push(m);
+    }
+  };
+  const api = new URLSearchParams(location.search).get("api") || "127.0.0.1:8000";
+  const clock = { offset: 0 };
+  function helper(n) {
+    if (n !== "INIT") return;
+    const ws = new WebSocket(`ws://${api}/ws`);
+    const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data), d = msg.data || {};
+      const m = modules[0];
+      if (msg.type === "hello") {
+        send({ type: "subscribe", topics: ["nowplaying"] });
+        send({ type: "time.sync", t0: Date.now() });
+      }
+      if (msg.type === "time.sync") {
+        const t3 = Date.now();
+        clock.offset = ((d.t1 - d.t0) + (d.t2 - t3)) / 2;
+        send({ type: "time.report", rtt_ms: t3 - d.t0 - (d.t2 - d.t1), offset_ms: clock.offset });
+      }
+      if (msg.type === "nowplaying.state") {
+        if (d.track && d.track.artwork_url && d.track.artwork_url.startsWith("/")) d.track.artwork_url = `http://${api}${d.track.artwork_url}`;
+        m.socketNotificationReceived("NP_STATE", { state: d, offset: clock.offset });
+      }
+      if (msg.type === "nowplaying.stats") m.socketNotificationReceived("NP_STATS", d);
+    };
+  }
+</script>
+<script src="../MMM-Stylist.js"></script>
+<script>
+  const m = modules[0];
+  m.start();
+  document.getElementById("mod").appendChild(m.getDom());
+  m.notificationReceived("DOM_OBJECTS_CREATED");
+  const fit = () => { const s = Math.min(innerWidth / 1080, innerHeight / 1920, 1); document.getElementById("frame").style.transform = `scale(${s})`; };
+  addEventListener("resize", fit); fit();
+</script>
+</body>
+</html>

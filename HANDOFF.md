@@ -101,9 +101,39 @@ Labels used throughout:
 - Connection string and storage credential are in the git-ignored `.env`. `.env.example` lists every variable.
 - Region note: Object Storage is not offered in `us-west-2`, so the project is in `us-east-2`.
 
+### Now Playing (added 2026-11-28) [PROPOSED]
+
+The user asked for the song playing on their phone to show on the mirror "like the iPhone media modal", with live bitrate and other streaming stats "to show distributed systems and networking". Design, research and setup: `server/nowplaying/README.md`.
+
+| # | Choice | Why |
+| --- | --- | --- |
+| A12 | The phone streams to the mirror over **AirPlay 2** (shairport-sync on the Pi, metadata pipe into mirror-api) | Works for every app on the iPhone, and the audio really crosses the network, so bitrate, RTT and retransmits are measured, not quoted. A web app cannot read another iOS app's now-playing; the Spotify Web API is Spotify-only and since Feb 2026 limited to Premium and 5 users in Development Mode |
+| A13 | `NOWPLAYING_SOURCE=sim` (default with mock hardware) runs a stream lab: real UDP over loopback through an emulated link, RFC 3550 measurements, adaptive bitrate; the phone can degrade the link live | Lets the feature be built, tested and demonstrated without a phone or Pi |
+| A14 | `nowplaying.*` WebSocket events are a subscribed topic; clients sync clocks NTP-style and run the progress bar locally | No per-second position traffic; nothing is pushed to clients that are not showing the card |
+
+- **New hardware question (Q16): AirPlay makes the mirror the speaker. Add one?** For example a small I2S amplifier + speaker behind the glass, or a USB speaker. Without it AirPlay to the mirror is silent. Not bought; not in section 8's parts list.
+- Built and tested here: backend package, 57 tests (`server/tests/nowplaying/`, after a Sonnet QA bug hunt fixed 23 issues), phone screen (`/nowplaying`, mini player on Today), mirror card in MMM-Stylist (preview without MagicMirror: `mirror/MMM-Stylist/dev/preview.html`). The pre-existing Postgres-backed suite was not re-run in this session (no docker).
+- [UNTESTED] on real hardware: shairport-sync on the Pi, iOS using buffered (TCP) AirPlay 2 for music so `ss` sees the stream, cover-art sizes.
+- Known gaps: the AirPlay bitrate sums every TCP socket to the phone's IP (including the phone app's own API/WebSocket traffic), so it slightly overstates audio; filter by shairport-sync's port once confirmed on the Pi.
+
+### Network panel (added 2026-11-28) [PROPOSED]
+
+The user asked for "something that showcases networking skills" as its own module under the clock, with bandwidth "like Task Manager" and a device heartbeat. Design: `server/netmon/README.md`.
+
+- `mirror/MMM-NetPulse` (under the clock): a live Send/Receive chart of the Pi's default-route interface from `/proc/net/dev`, plus Wi-Fi dBm. It also lists every connected screen and the audio source with a φ-accrual failure detector: alive / suspect / down, or left on a clean disconnect.
+- Phone `/network`: the same chart, the device list, the mirror as judged from the phone, and a "Go silent for 15 s" failure-detection demo.
+- Every WebSocket client now heartbeats every 2 s (`heartbeat` / `heartbeat.ack`). The Now Playing device list uses the same registry. The stale-AirPlay gap is closed: the card is hidden after the sender has been down for 20 s while "playing".
+- [UNTESTED] on the Pi: `/proc/net/wireless` values from its Wi-Fi driver; the CPU cost of the 30 fps canvas (set `smooth: false` if needed).
+
+### Remote access and Vercel (decided 2026-11-28)
+
+- **[USER] U38: the phone app should also work away from home, via Tailscale.** This extends U27: the API stays on the Pi with nothing public. Setup is in `ops/pi/tailscale.md` (`tailscale serve` for HTTPS on the tailnet; `PHONE_BASE_URL` makes the pairing QR use the Tailscale name, so one address works at home and away).
+- A loopback request that carries proxy headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `Tailscale-User-*`) is no longer treated as the mirror (`mirror_api/deps.py`). This keeps HANDOFF A8 safe behind `tailscale serve`, which relays from 127.0.0.1.
+- **[USER] U39: the backend is not deployed to Vercel.** The Vercel project `server` (auto-created from this repo, failing on every push) has git deployments turned off by `server/vercel.json`. Delete it in the Vercel dashboard if it is not wanted at all. The 3D model site `my-ror-mirror-model` is unaffected.
+
 ### Still needed from the user
 
-fal key, Anthropic API key, three calendar iCal links, weather location and timezone, Reminders list names (Q13), the Pi's SSH address and username, and the hardware answers Q3–Q7 and Q15.
+fal key, Anthropic API key, three calendar iCal links, weather location and timezone, Reminders list names (Q13), the Pi's SSH address and username, the hardware answers Q3–Q7 and Q15, and Q16 (a speaker for AirPlay).
 
 ---
 

@@ -65,7 +65,8 @@ async def new_code(
     request: Request, auth: AuthDep, hub: HubDep, body: CodeRequest | None = None
 ) -> CodeResponse:
     code, ttl = auth.codes.issue()
-    base = (body.base_url if body and body.base_url else None) or (
+    settings = request.app.state.services.settings
+    base = (body.base_url if body and body.base_url else None) or settings.phone_base_url or (
         f"http://{lan_ip()}:{request.url.port or 80}"
     )
     # The phone app's pairing screen reads ?code=. The code is single use and lives

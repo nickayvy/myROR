@@ -15,6 +15,12 @@ let config = {
 	modules: [
 		{ module: "clock", position: "top_left" },
 		{
+			// Network panel under the clock: live bandwidth chart + device heartbeats.
+			module: "MMM-NetPulse",
+			position: "top_left",
+			config: { apiPort: 8000 }
+		},
+		{
 			// Stock weather module: keeps working even if mirror-api is down.
 			module: "weather",
 			position: "top_right",

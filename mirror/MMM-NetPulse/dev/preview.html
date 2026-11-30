@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- Dev preview of MMM-NetPulse without MagicMirror or a Pi. Open this file in a browser on
+     the machine running mirror-api:
+       file:///.../mirror/MMM-NetPulse/dev/preview.html?api=127.0.0.1:8000
+     Stubs MagicMirror's Module global and plays node_helper's part in the page: one
+     WebSocket (from localhost, so no token), subscribed to "netmon", heartbeating every 2 s.
+     Add &silent=1 to connect without heartbeats (shows as "connected", not judged). -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>MMM-NetPulse preview</title>
+<link rel="stylesheet" href="../MMM-NetPulse.css">
+<style>
+  html, body { margin: 0; background: #000; color: #fff; font-family: "Roboto Condensed", "Helvetica Neue", Arial, sans-serif; }
+  #frame { width: 1080px; height: 1920px; position: relative; overflow: hidden; transform-origin: 0 0; }
+  .top_left { position: absolute; top: 40px; left: 50px; }
+  .clock-date { font-size: 30px; color: #999; }
+  .clock-time { font-size: 120px; font-weight: 200; line-height: 1; }
+</style>
+</head>
+<body>
+<div id="frame">
+  <div class="top_left">
+    <div class="clock-date">Saturday, November 28</div>
+    <div class="clock-time">7:42</div>
+    <div id="mod"></div>
+  </div>
+</div>
+<script>
+  const modules = [];
+  window.Module = {
+    register(name, def) {
+      const m = Object.assign({ name }, def);
+      m.config = Object.assign({}, def.defaults);
+      m.sendSocketNotification = (n, p) => helper(n, p);
+      modules.push(m);
+    }
+  };
+  const params = new URLSearchParams(location.search);
+  const api = params.get("api") || "127.0.0.1:8000";
+  function helper(n, cfg) {
+    if (n !== "INIT") return;
+    const m = () => modules[0];
+    const ws = new WebSocket(`ws://${api}/ws`);
+    const send = (x) => ws.readyState === 1 && ws.send(JSON.stringify(x));
+    let seq = 0, link = { online: false, rtt: null, offset: 0 }, snap = null;
+    ws.onclose = () => m().socketNotificationReceived("LINK", { ...link, online: false });
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data), d = msg.data || {};
+      if (msg.type === "hello") {
+        link.online = true;
+        m().socketNotificationReceived("LINK", link);
+        send({ type: "subscribe", topics: ["netmon"] });
+        if (!params.get("silent")) {
+          const beat = () => send({ type: "heartbeat", seq: ++seq, t: Date.now(), name: params.get("name") || "Mirror (preview)" });
+          beat(); setInterval(beat, 2000);
+        }
+      }
+      if (msg.type === "heartbeat.ack") {
+        const t3 = Date.now();
+        link = { online: true, rtt: t3 - d.t, offset: d.server_ms - (d.t + t3) / 2 };
+        send({ type: "time.report", rtt_ms: link.rtt, offset_ms: link.offset });
+        m().socketNotificationReceived("LINK", link);
+      }
+      if (msg.type === "netmon.snapshot") m().socketNotificationReceived("SNAPSHOT", d);
+      if (msg.type === "netmon.sample") m().socketNotificationReceived("SAMPLE", d);
+      if (msg.type === "netmon.devices") m().socketNotificationReceived("DEVICES", d);
+    };
+  }
+</script>
+<script src="../MMM-NetPulse.js"></script>
+<script>
+  const m = modules[0];
+  m.start();
+  document.getElementById("mod").appendChild(m.getDom());
+  const fit = () => { const s = Math.min(innerWidth / 1080, innerHeight / 1920, 1); document.getElementById("frame").style.transform = `scale(${s})`; };
+  addEventListener("resize", fit); fit();
+</script>
+</body>
+</html>

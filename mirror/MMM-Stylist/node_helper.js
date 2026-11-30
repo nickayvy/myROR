@@ -26,12 +26,15 @@ module.exports = NodeHelper.create({
 		this.outfitsAt = 0;
 		this.lastShown = new Map();
 		this.lastImageRefresh = 0;
-		this.state = { today: null, outfits: null, status: null, capture: { state: "idle" }, cover: null, present: null };
+		this.state = { today: null, outfits: null, status: null, capture: { state: "idle" }, cover: null, present: null, np: null, npStats: null };
+		this.syncTimer = null;
+		this.clock = { offset: 0, rtt: null, samples: [] };
 	},
 
 	stop () {
 		clearTimeout(this.retryTimer);
 		clearInterval(this.pingTimer);
+		clearInterval(this.syncTimer);
 		try { this.ws && this.ws.close(); } catch (e) { /* ignore */ }
 	},
 
@@ -116,6 +119,38 @@ module.exports = NodeHelper.create({
 		this.send("CAPTURE", s.capture);
 		if (s.cover !== null) this.send("COVER", { open: s.cover });
 		if (s.present !== null) this.send("PRESENCE", { present: s.present });
+		if (s.np) this.send("NP_STATE", { state: s.np, offset: this.clock.offset });
+		if (s.npStats) this.send("NP_STATS", s.npStats);
+	},
+
+	wsSend (msg) {
+		try {
+			if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
+		} catch (e) { /* closed under us; onclose reconnects */ }
+	},
+
+	/* NTP-style probes (see mirror_api/routers/ws.py). The Pi's own clock is the server's,
+	   so the offset is ~0 here; the RTT still shows up in every client's stats. */
+	timeSync () {
+		for (let i = 0; i < 3; i++) setTimeout(() => this.wsSend({ type: "time.sync", t0: Date.now() }), i * 150);
+	},
+
+	onTimeSync (d) {
+		const t3 = Date.now();
+		const rtt = t3 - d.t0 - (d.t2 - d.t1);
+		if (!(rtt >= 0) || rtt > 30000) return;
+		const offset = ((d.t1 - d.t0) + (d.t2 - t3)) / 2;
+		const c = this.clock;
+		c.samples = c.samples.concat([{ rtt, offset }]).slice(-12);
+		const best = c.samples.reduce((a, b) => (b.rtt < a.rtt ? b : a));
+		c.offset = best.offset;
+		c.rtt = best.rtt;
+		this.wsSend({ type: "time.report", rtt_ms: best.rtt, offset_ms: best.offset });
+	},
+
+	fixNowPlaying (np) {
+		if (!np || !np.track) return np;
+		return { ...np, track: { ...np.track, artwork_url: this.abs(np.track.artwork_url) } };
 	},
 
 	connect () {
@@ -136,6 +171,7 @@ module.exports = NodeHelper.create({
 		};
 		ws.onclose = () => {
 			clearInterval(this.pingTimer);
+			clearInterval(this.syncTimer);
 			if (this.ws === ws) this.ws = null;
 			this.setOnline(false);
 			this.schedule();
@@ -235,6 +271,24 @@ module.exports = NodeHelper.create({
 					try { this.ws && this.ws.send(JSON.stringify({ type: "ping" })); } catch (e) { /* ignore */ }
 				}, 30000);
 				void this.refreshAll();
+				if (this.cfg.nowPlaying !== false) {
+					this.wsSend({ type: "subscribe", topics: ["nowplaying"] });
+					this.clock.samples = [];
+					this.timeSync();
+					clearInterval(this.syncTimer);
+					this.syncTimer = setInterval(() => this.timeSync(), 30000);
+				}
+				break;
+			case "time.sync":
+				this.onTimeSync(d);
+				break;
+			case "nowplaying.state":
+				this.state.np = this.fixNowPlaying(d);
+				this.send("NP_STATE", { state: this.state.np, offset: this.clock.offset });
+				break;
+			case "nowplaying.stats":
+				this.state.npStats = d;
+				this.send("NP_STATS", d);
 				break;
 			case "today.updated":
 				this.state.today = d;

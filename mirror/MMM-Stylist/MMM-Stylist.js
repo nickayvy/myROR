@@ -24,7 +24,9 @@ Module.register("MMM-Stylist", {
 		phoneBaseUrl: null, // e.g. "http://192.168.1.20:8000" (what the pairing QR opens)
 		browserApiBase: null, // where the *browser* reaches the API for images; default http://apiHost:apiPort
 		pairWhenUnpaired: true, // show the pairing QR by itself until a phone is paired
-		staleAfterHours: 3 // flag reminders as stale when the last push is older than this
+		staleAfterHours: 3, // flag reminders as stale when the last push is older than this
+		showNowPlaying: true, // the "Now Playing" card when the phone streams to the mirror
+		showStreamStats: true // bitrate sparkline, RTT, jitter and loss under the card
 	},
 
 	getStyles () {
@@ -47,12 +49,18 @@ Module.register("MMM-Stylist", {
 		this.root = null;
 		this.overlay = null;
 		this.banner = null;
+		this.np = null; // NowPlaying snapshot
+		this.npStats = null;
+		this.npOffset = 0; // server clock minus ours (node_helper measures it)
+		this.npKey = "";
+		this.npTimer = null;
 		this.sendSocketNotification("INIT", {
 			apiHost: this.config.apiHost,
 			apiPort: this.config.apiPort,
 			phoneBaseUrl: this.config.phoneBaseUrl,
 			browserApiBase: this.config.browserApiBase,
-			pairWhenUnpaired: this.config.pairWhenUnpaired
+			pairWhenUnpaired: this.config.pairWhenUnpaired,
+			nowPlaying: this.config.showNowPlaying
 		});
 		setInterval(() => this.renderStatus(), 60 * 1000); // keeps "x min ago" honest; no network
 	},
@@ -108,6 +116,22 @@ Module.register("MMM-Stylist", {
 				this.setPresent(true);
 				this.renderPair();
 				break;
+			case "NP_STATE":
+				if (!p || !p.state) break;
+				// ignore older snapshots (a reconnect can deliver one after a newer event)
+				// (a restarted server resets `version`, but its clock keeps moving)
+				if (this.np && p.state.source === this.np.source && p.state.version < this.np.version && p.state.server_time_ms <= this.np.server_time_ms) break;
+				this.np = p.state;
+				this.npOffset = p.offset || 0;
+				// Music at the mirror (AirPlay, the stream lab) wakes it; Spotify may be playing
+				// in the car or at work, so it only shows while someone is here.
+				if (this.np.active && this.np.playback.state === "playing" && this.np.source !== "spotify") this.setPresent(true);
+				this.renderNowPlaying();
+				break;
+			case "NP_STATS":
+				this.npStats = p;
+				this.renderNowPlayingStats();
+				break;
 			case "PAIR_DONE":
 				this.pair = null;
 				this.renderPair();
@@ -156,6 +180,7 @@ Module.register("MMM-Stylist", {
 			const root = document.createElement("div");
 			root.className = "stylist";
 			root.innerHTML = `
+				<div class="stylist-np" hidden></div>
 				<div class="stylist-pair" hidden></div>
 				<div class="stylist-outfit" hidden></div>
 				<div class="stylist-reminders" hidden></div>
@@ -191,10 +216,127 @@ Module.register("MMM-Stylist", {
 		this.renderStatus();
 		this.renderCapture();
 		this.renderPair();
+		this.renderNowPlaying();
 	},
 
 	esc (s) {
 		return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+	},
+
+	/* ---------- now playing ---------- */
+
+	fmtTime (ms) {
+		if (ms == null || !isFinite(ms) || ms < 0) return "–:––";
+		const s = Math.floor(ms / 1000);
+		return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+	},
+
+	npPosition () {
+		const pb = this.np.playback;
+		if (pb.state !== "playing") return pb.position_ms;
+		return pb.position_ms + Math.max(0, Date.now() + this.npOffset - pb.anchor_ms) * (pb.rate || 1);
+	},
+
+	/* Built once per track (so the artwork never flickers); the progress bar and the
+	   stats line are then updated in place. */
+	renderNowPlaying () {
+		const el = this.part(".stylist-np");
+		if (!el) return;
+		const np = this.np;
+		if (!this.config.showNowPlaying || !np || !np.active) {
+			el.hidden = true;
+			el.innerHTML = "";
+			this.npKey = "";
+			clearInterval(this.npTimer);
+			this.npTimer = null;
+			return;
+		}
+		const t = np.track;
+		const key = [t.title, t.artist, t.album, t.artwork_url].join("\u0000");
+		if (key !== this.npKey) {
+			this.npKey = key;
+			const art = t.artwork_url
+				? `<img class="np-art" alt="" src="${this.esc(t.artwork_url)}">`
+				: "<div class=\"np-art np-art-none\">♪</div>";
+			el.innerHTML = `
+				<div class="np-card">
+					${art}
+					<div class="np-body">
+						<div class="np-title">${this.esc(t.title || "Unknown title")}</div>
+						<div class="np-artist">${this.esc([t.artist, t.album].filter(Boolean).join(" — "))}</div>
+						<div class="np-bar"><span></span></div>
+						<div class="np-times"><span class="np-pos"></span><span class="np-state"></span><span class="np-left"></span></div>
+					</div>
+				</div>
+				<div class="np-stats" hidden></div>`;
+			const im = el.querySelector("img.np-art");
+			if (im) im.addEventListener("error", () => im.replaceWith(Object.assign(document.createElement("div"), { className: "np-art np-art-none", textContent: "♪" })), { once: true });
+		}
+		el.hidden = false;
+		el.classList.toggle("paused", np.playback.state !== "playing");
+		this.tickNowPlaying();
+		this.renderNowPlayingStats();
+		if (np.playback.state === "playing" && !this.npTimer) {
+			this.npTimer = setInterval(() => this.tickNowPlaying(), 500);
+		} else if (np.playback.state !== "playing") {
+			clearInterval(this.npTimer);
+			this.npTimer = null;
+		}
+	},
+
+	tickNowPlaying () {
+		const el = this.part(".stylist-np");
+		if (!el || !this.np || el.hidden) return;
+		const dur = this.np.track.duration_ms || 0;
+		const pos = Math.min(this.npPosition(), dur || Infinity);
+		const bar = el.querySelector(".np-bar span");
+		if (bar) bar.style.width = dur > 0 ? `${Math.min(100, (pos / dur) * 100)}%` : "0%";
+		const set = (sel, text) => { const n = el.querySelector(sel); if (n) n.textContent = text; };
+		set(".np-pos", this.fmtTime(pos));
+		set(".np-left", dur > 0 ? `-${this.fmtTime(dur - pos)}` : "");
+		set(".np-state", this.np.playback.state === "playing" ? "" : "Paused");
+	},
+
+	sparkline (data, target) {
+		if (!data || data.length < 2) return "";
+		const w = 160, h = 28;
+		const max = Math.max(1, target || 0, ...data) * 1.15;
+		const pts = data.map((v, i) => `${((i / (data.length - 1)) * w).toFixed(1)},${(h - (v / max) * h).toFixed(1)}`).join(" ");
+		const ty = target ? (h - (target / max) * h).toFixed(1) : null;
+		return `<svg class="np-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${ty ? `<line x1="0" x2="${w}" y1="${ty}" y2="${ty}"/>` : ""}<polyline points="${pts}"/></svg>`;
+	},
+
+	renderNowPlayingStats () {
+		const el = this.part(".stylist-np .np-stats");
+		if (!el) return;
+		const s = this.npStats;
+		if (!this.config.showStreamStats || !s || !this.np || this.np.playback.state !== "playing") {
+			el.hidden = true;
+			return;
+		}
+		const n = (v, d = 0) => (v == null || !isFinite(v) ? "—" : Number(v).toFixed(d));
+		const bad = (v, warn, worse) => (v == null ? "" : v >= worse ? "bad" : v >= warn ? "warn" : "");
+		const who = this.np.peer && this.np.peer.name ? this.esc(this.np.peer.name) : "Phone";
+		if (this.np.source === "spotify") {
+			// nothing streams to the mirror: show the API round trip, not a stream
+			el.innerHTML = `
+			<div class="np-kv"><span>Spotify API RTT <b>${n(s.rtt_ms)}</b> ms</span></div>
+			<div class="np-route">${who} · Spotify</div>`;
+			el.hidden = false;
+			return;
+		}
+		el.innerHTML = `
+			<div class="np-rate"><b>${n(s.bitrate_kbps)}</b> kbps${s.target_kbps ? ` <span class="np-dim">/ ${n(s.target_kbps)}</span>` : ""}</div>
+			${this.sparkline((s.history_kbps || []).slice(-40), s.target_kbps)}
+			<div class="np-kv">
+				<span>RTT <b>${n(s.rtt_ms, 1)}</b> ms</span>
+				<span class="${bad(s.jitter_ms, 20, 50)}">jitter <b>${n(s.jitter_ms, 1)}</b> ms</span>
+				${s.loss_pct != null ? `<span class="${bad(s.loss_pct, 1, 5)}">loss <b>${n(s.loss_pct, 1)}</b>%</span>` : ""}
+				${s.retrans != null ? `<span>retx <b>${n(s.retrans)}</b></span>` : ""}
+				${s.buffer_ms != null ? `<span class="${s.buffer_ms < 120 ? "bad" : ""}">buffer <b>${n(s.buffer_ms)}</b> ms</span>` : ""}
+			</div>
+			<div class="np-route">${who} → Mirror · ${this.esc(this.np.transport || "")}</div>`;
+		el.hidden = false;
 	},
 
 	/* ---------- outfit ---------- */

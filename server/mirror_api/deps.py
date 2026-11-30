@@ -75,11 +75,22 @@ def get_auth(request: Request) -> Auth:
     return request.app.state.services.auth
 
 
+# Headers a reverse proxy adds. A loopback connection that carries any of them is a proxy
+# on this machine relaying someone else (e.g. `tailscale serve` relaying a phone), not the
+# mirror, so it must authenticate like any other device (HANDOFF A8). The mirror's own
+# requests (MagicMirror's node_helper) never send these.
+PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host",
+                 "tailscale-user-login", "tailscale-user-name")
+
+
 def is_local(conn: Request | WebSocket) -> bool:
     """True when the peer is this machine (the mirror). Uses the socket peer only;
-    X-Forwarded-For is not trusted."""
+    X-Forwarded-For is not trusted, and a loopback peer that relays for someone else
+    (any proxy header present) is not local."""
     client = conn.client
     if client is None or not client.host:
+        return False
+    if any(h in conn.headers for h in PROXY_HEADERS):
         return False
     try:
         return ip_address(client.host).is_loopback

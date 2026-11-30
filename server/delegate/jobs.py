@@ -48,7 +48,7 @@ async def run(ctx: JobContext, payload: dict) -> None:
     except MailNotConfigured as e:
         log.warning("delegate: %s", e)
         await _finish(ctx, task_id, "needs_you",
-                      "I need access to your school email first. Connect it from the setup steps.",
+                      "My Gmail sign-in expired. Run the Google sign-in again.",
                       error=str(e))
         return
     except ChatError as e:

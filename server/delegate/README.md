@@ -90,7 +90,7 @@ client `mirror-desktop`, client file at `~/.config/mirror/google-client.json` on
 - **School accounts may be blocked** by the school's Workspace admin. That's why this
   uses a personal Gmail.
 - **Testing-mode tokens expire after 7 days** [from Google's OAuth docs; not yet observed
-  here]. The job then reports "I need access to your school email first", and re-running
+  here]. The job then reports "My Gmail sign-in expired", and re-running
   step 6 fixes it. To avoid the weekly sign-in, set the app to *In production* under
   Audience. Google will show an "unverified app" warning on the sign-in screen, which is
   expected for a personal app.

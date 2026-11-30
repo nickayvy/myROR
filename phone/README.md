@@ -43,7 +43,7 @@ capture routes existed; normal builds leave it out.
 | `src/api/ws.ts` | `/ws` client: `{"type":"auth"}` first, backoff 1–30 s, reconnect on wake, `reconnected` event |
 | `src/api/capture.ts` | capture routes, garment → inbox route; `mockCapture.ts` (QA builds only) |
 | `src/upload/` | bulk upload queue (IndexedDB-backed) |
-| `src/screens/` | Pair, Today, Capture, AddItems, Inbox, Closet, ItemDetail, Checkin, Style, Settings, More |
+| `src/screens/` | Tabs: Today (weather, calendar, reminders, coach to-dos), Tasks (delegated email drafts), Closet (`Wardrobe` hub for Outfits, Closet, AddItems, Inbox, ItemDetail, Checkin, Capture, Style; on hold since 2026-11-29), Settings. Plus Pair |
 | `src/components/` | shared UI, tag editor |
 
 ## Bulk upload

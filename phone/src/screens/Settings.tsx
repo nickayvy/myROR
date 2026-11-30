@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api, del, errorMessage, getToken, post, setToken } from "../api/client";
 import type { Device, Health, IntegrationStatus, MintResponse } from "../api/types";
-import { Banner, LoadError, Loading, Nav, Spinner, label, relTime } from "../components/ui";
+import { Banner, Icon, LoadError, Loading, Spinner, label, relTime } from "../components/ui";
+import { navigate } from "../lib/router";
 import { toast, useLoad } from "../lib/hooks";
 
 const OWN_DEVICE_KEY = "myror.device_id";
@@ -107,8 +108,8 @@ export function Settings() {
 
   return (
     <div>
-      <Nav title="Settings" backTo="/more" />
-      <div className="page" style={{ paddingTop: 4 }}>
+      <div className="page">
+        <h1 className="large-title">Settings</h1>
         <div className="section-title">AI budget</div>
         {health.error && !h ? (
           <LoadError error={health.error} retry={health.reload} />
@@ -138,6 +139,22 @@ export function Settings() {
             )}
           </div>
         )}
+
+        <div className="section-title">Mirror</div>
+        <div className="list">
+          <button className="list-row chev" onClick={() => navigate("/nowplaying")}>
+            <span className="row-icon" aria-hidden>
+              {Icon.music}
+            </span>
+            <span className="grow">Now Playing & stream stats</span>
+          </button>
+          <button className="list-row chev" onClick={() => navigate("/network")}>
+            <span className="row-icon" aria-hidden>
+              {Icon.network}
+            </span>
+            <span className="grow">Network & device heartbeats</span>
+          </button>
+        </div>
 
         <div className="section-title">Sync</div>
         <div className="list">

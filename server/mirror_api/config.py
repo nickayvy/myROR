@@ -99,6 +99,26 @@ class Settings(BaseSettings):
     # face_blurred=false, original_key null.
     face_blur: bool = False
 
+    # Morning coach (coach/). COACH_LLM=ollama talks to a local Ollama server on the Pi;
+    # fake answers with a canned line (dev, tests). COACH_MODEL is an Ollama tag.
+    coach_llm: Literal["ollama", "fal", "fake", "off"] = "off"
+    coach_ollama_url: str = "http://127.0.0.1:11434"
+    coach_model: str = "qwen3:1.7b"
+    # Off for models with a thinking mode (Qwen3); leave empty for models without one.
+    coach_think: bool | None = False
+    coach_num_ctx: int = Field(default=2048, ge=512, le=32768)
+    coach_num_thread: int = Field(default=4, ge=1, le=8)
+    coach_history_budget: int = Field(default=700, ge=200)
+    # COACH_LLM=fal: an OpenRouter model id, called through fal with FAL_KEY.
+    coach_fal_model: str = "google/gemini-2.5-flash"
+
+    # Delegated tasks (delegate/). DELEGATE_LLM=fal runs them through fal's OpenRouter route;
+    # email tasks need a Google token from `python -m delegate.google_auth`.
+    delegate_llm: Literal["fal", "fake", "off"] = "off"
+    delegate_model: str = "anthropic/claude-haiku-5.5"
+    delegate_user_name: str = ""  # first name, used to sign drafts
+    google_token_file: Path | None = None  # default: <data_dir>/google/token.json
+
     # Now Playing on the mirror (nowplaying/). auto: the simulated stream lab with mock
     # hardware, AirPlay (shairport-sync's metadata pipe) on the Pi. spotify: poll Spotify's
     # Web API (audio stays on the phone; nowplaying/spotify.py). off: no card at all.
@@ -135,7 +155,7 @@ class Settings(BaseSettings):
     fal_presign_ttl_s: int = Field(default=300, ge=30, le=3600)
     upload_max_mb: float = Field(default=25.0, gt=0)
 
-    @field_validator("weather_lat", "weather_lon", mode="before")
+    @field_validator("weather_lat", "weather_lon", "coach_think", mode="before")
     @classmethod
     def _blank_is_none(cls, v):
         return None if v == "" else v
@@ -178,6 +198,10 @@ class Settings(BaseSettings):
     def data_dir(self) -> Path:
         p = self.local_data_dir
         return p if p.is_absolute() else (SERVER_DIR / p).resolve()
+
+    @property
+    def google_token_path(self) -> Path:
+        return self.google_token_file or self.data_dir / "google" / "token.json"
 
     @property
     def cache_dir(self) -> Path:

@@ -33,3 +33,6 @@ dist/
 .DS_Store
 .vercel/
 .claude/settings.local.json
+
+# Google OAuth client files (secrets). Keep them in ~/.config/mirror, never in the repo.
+client_secret*.json

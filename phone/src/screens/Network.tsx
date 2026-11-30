@@ -167,7 +167,7 @@ export function NetworkScreen() {
   const silent = n.silentUntil > clock;
   return (
     <div className="page">
-      <Nav title="Network" backTo="/more" />
+      <Nav title="Network" backTo="/settings" />
       <div className="row-between nm-head">
         <span className="section-title" style={{ margin: 0 }}>
           Mirror bandwidth

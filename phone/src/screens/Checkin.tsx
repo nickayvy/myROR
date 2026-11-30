@@ -92,7 +92,7 @@ export function CheckinScreen({ photoId }: { photoId?: string }) {
   if (!photoId)
     return (
       <div>
-        <Nav title="Check in" backTo="/" />
+        <Nav title="Check in" backTo="/wardrobe" />
         <Start />
       </div>
     );
@@ -134,7 +134,7 @@ export function CheckinScreen({ photoId }: { photoId?: string }) {
 
   return (
     <div>
-      <Nav title="Did you wear these?" backTo="/" />
+      <Nav title="Did you wear these?" backTo="/outfits" />
       <div className="page has-bottom-bar" style={{ paddingTop: 12 }}>
         {c.error && !data ? (
           <LoadError error={c.error} retry={c.reload} />

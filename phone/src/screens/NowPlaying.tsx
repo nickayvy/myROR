@@ -459,7 +459,7 @@ export function NowPlayingScreen() {
 
   return (
     <div className="page">
-      <Nav title="Now Playing" backTo="/more" />
+      <Nav title="Now Playing" backTo="/" />
       {body}
       {np?.source === "sim" && lab && <Lab lab={lab} apply={(b) => void apply(b)} />}
       {np && np.source !== "off" && <Links s={stats} clock={clock} />}

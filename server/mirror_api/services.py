@@ -45,11 +45,14 @@ class Services:
 
     # Per-process state owned by feature packages (created on first use by their own
     # accessors: integrations.today.get_state, recommender.service._state,
-    # capture.get_machine, mirror_api.presence.get_watcher, nowplaying.get_service).
+    # capture.get_machine, mirror_api.presence.get_watcher, nowplaying.get_service,
+    # coach.get_agent).
     integrations: Any = None
     recommender: Any = None
     capture: Any = None
     presence: Any = None
+    coach: Any = None
+    delegate: Any = None  # delegate.Delegation (model + mail); tests assign fakes
     nowplaying: Any = None
     netmon: Any = None
 

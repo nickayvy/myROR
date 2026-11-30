@@ -43,6 +43,7 @@ refuse to run if `DATABASE_URL` is not a local container.
 | `providers/llm/` | `LLM` protocol, `ClaudeLLM`, `FakeLLM` |
 | `hardware/` | Protocols and mocks (`HARDWARE=mock`) |
 | `pipeline/`, `recommender/`, `integrations/`, `capture/` | Feature packages; add `jobs.py` for handlers, `lifecycle.py` for startup/shutdown |
+| `coach/` | Morning coach: local Qwen on Ollama, tools, memory; guide in `coach/README.md` |
 | `capture/` | Mirror capture state machine, quality check, calibration seam; routes in `routers/capture*.py` |
 | `mirror_api/presence.py` | Presence watcher: debounced `presence` event, refresh when stale |
 | `mirror_api/spa.py` | Serves `phone/dist` (`PHONE_DIST_DIR`) at `/` with a SPA fallback |

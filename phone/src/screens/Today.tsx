@@ -88,7 +88,7 @@ function OutfitCard({ o, busy, onFeedback, onWorn, voted }: { o: OutfitView; bus
   );
 }
 
-export function Today() {
+export function Today({ taskCount = 0 }: { taskCount?: number }) {
   const today = useLoad(() => api<TodayPayload>("/api/today"), [], ["today.updated"]);
   const outfits = useLoad(() => api<OutfitsPayload>("/api/outfits"), [], ["today.updated", "outfits.updated"]);
   // The newest check-in photo that still has unanswered garments, if any.
@@ -202,6 +202,11 @@ export function Today() {
       {t?.stale && t.stale.length > 0 && (
         <Banner kind="warn">
           Out of date: {t.stale.map((s) => label(s)).join(", ")}. The mirror will refresh when it can.
+        </Banner>
+      )}
+      {taskCount > 0 && (
+        <Banner kind="info" action={<button className="btn small primary" onClick={() => navigate("/tasks")}>Review</button>}>
+          {taskCount === 1 ? "An email draft is waiting for your OK." : `${taskCount} email drafts are waiting for your OK.`}
         </Banner>
       )}
       {pendingCheckin && (

@@ -17,6 +17,7 @@ import { CheckinScreen } from "./screens/Checkin";
 import { Style } from "./screens/Style";
 import { Settings } from "./screens/Settings";
 import { More } from "./screens/More";
+import { Tasks, pendingCount, useTasks } from "./screens/Tasks";
 
 function useToken() {
   return useSyncExternalStore(onTokenChange, getToken);
@@ -27,10 +28,10 @@ const TABS = [
   { path: "/closet", label: "Closet", icon: Icon.closet, match: (p: string) => p.startsWith("/closet") },
   { path: "/add", label: "Add", icon: Icon.add, match: (p: string) => p.startsWith("/add") },
   { path: "/inbox", label: "Inbox", icon: Icon.inbox, match: (p: string) => p.startsWith("/inbox") },
-  { path: "/more", label: "More", icon: Icon.more, match: (p: string) => ["/more", "/style", "/settings"].some((x) => p.startsWith(x)) },
+  { path: "/more", label: "More", icon: Icon.more, match: (p: string) => ["/more", "/style", "/settings", "/tasks"].some((x) => p.startsWith(x)) },
 ];
 
-function TabBar({ path, inboxCount }: { path: string; inboxCount: number }) {
+function TabBar({ path, inboxCount, taskCount }: { path: string; inboxCount: number; taskCount: number }) {
   return (
     <nav className="tabbar" aria-label="Main">
       {TABS.map((t) => {
@@ -40,6 +41,7 @@ function TabBar({ path, inboxCount }: { path: string; inboxCount: number }) {
             {t.icon}
             <span>{t.label}</span>
             {t.path === "/inbox" && inboxCount > 0 && <span className="badge">{inboxCount > 99 ? "99+" : inboxCount}</span>}
+            {t.path === "/more" && taskCount > 0 && <span className="badge">{taskCount}</span>}
           </button>
         );
       })}
@@ -81,6 +83,8 @@ export function App() {
 
   const inbox = useLoad(() => (paired ? api<Inbox>("/api/inbox?limit=500") : Promise.resolve({ count: 0, entries: [] })), [paired], ["inbox.updated", "inbox.changed"]);
   const inboxCount = inbox.data?.count ?? 0;
+  const tasks = useTasks();
+  const taskCount = paired ? pendingCount(tasks.data) : 0;
 
   if (!paired || path.startsWith("/pair")) {
     return (
@@ -93,7 +97,7 @@ export function App() {
 
   let screen: React.ReactNode;
   let m: Record<string, string> | null;
-  if (path === "/") screen = <Today />;
+  if (path === "/") screen = <Today taskCount={taskCount} />;
   else if (path === "/capture") screen = <Capture />;
   else if (path === "/add") screen = <AddItems />;
   else if (path === "/inbox") screen = <InboxScreen onChanged={inbox.reload} />;
@@ -103,14 +107,15 @@ export function App() {
   else if (path === "/checkin") screen = <CheckinScreen />;
   else if (path === "/style") screen = <Style />;
   else if (path === "/settings") screen = <Settings />;
-  else if (path === "/more") screen = <More />;
-  else screen = <Today />;
+  else if (path === "/more") screen = <More taskCount={taskCount} />;
+  else if (path === "/tasks") screen = <Tasks />;
+  else screen = <Today taskCount={taskCount} />;
 
   return (
     <div className="app">
       <ConnectionPill />
       {screen}
-      <TabBar path={path} inboxCount={inboxCount} />
+      <TabBar path={path} inboxCount={inboxCount} taskCount={taskCount} />
       <Toaster />
     </div>
   );

@@ -1,7 +1,8 @@
 import { navigate } from "../lib/router";
 
-export function More() {
+export function More({ taskCount = 0 }: { taskCount?: number }) {
   const rows: [string, string, string][] = [
+    ["✉️", "Tasks the mirror is handling", "/tasks"],
     ["📷", "Mirror photo", "/capture"],
     ["🧍", "Check in what I'm wearing", "/checkin"],
     ["✨", "Style profile", "/style"],
@@ -16,7 +17,8 @@ export function More() {
             <span aria-hidden style={{ width: 28, textAlign: "center" }}>
               {icon}
             </span>
-            {text}
+            <span className="grow">{text}</span>
+            {to === "/tasks" && taskCount > 0 && <span className="chip warn">{taskCount} to approve</span>}
           </button>
         ))}
       </div>

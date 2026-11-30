@@ -245,3 +245,18 @@ export interface WsMessage {
   data?: unknown;
   at?: string;
 }
+
+/** Delegated task (server/delegate/, GET /api/delegate). */
+export type DelegateStatus = "queued" | "running" | "needs_approval" | "needs_you" | "failed" | "sent" | "discarded";
+export type DelegateKind = "email_draft" | "errand" | "booking" | "research" | "other";
+export interface DelegatedTask {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  task: string;
+  kind: DelegateKind;
+  status: DelegateStatus;
+  summary: string;
+  /** Present while a draft waits for approval, and after it is sent. */
+  draft: { to: string; subject: string; body: string } | null;
+}

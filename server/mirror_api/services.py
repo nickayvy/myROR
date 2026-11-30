@@ -45,11 +45,13 @@ class Services:
 
     # Per-process state owned by feature packages (created on first use by their own
     # accessors: integrations.today.get_state, recommender.service._state,
-    # capture.get_machine, mirror_api.presence.get_watcher).
+    # capture.get_machine, mirror_api.presence.get_watcher, coach.get_agent).
     integrations: Any = None
     recommender: Any = None
     capture: Any = None
     presence: Any = None
+    coach: Any = None
+    delegate: Any = None  # delegate.Delegation (model + mail); tests assign fakes
 
     # Names accepted in create_app(overrides=...)
     OVERRIDABLE = ("db", "storage", "spend", "llm", "hub", "hardware", "auth",

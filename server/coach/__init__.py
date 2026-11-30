@@ -3,6 +3,7 @@ reply plus validated mirror actions. See coach/README.md."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from coach.agent import CoachAgent, CoachConfig, CoachReply
@@ -40,6 +41,27 @@ def _outcomes(services: Any):
     return extra
 
 
+def _spend_hooks(services: Any, model_name: str):
+    """Record each paid coach call in the spend ledger (purpose coach.turn / coach.summary)
+    and stop calling the model once the monthly cap is reached."""
+    from mirror_api.spend import SpendCapExceeded
+
+    async def on_usage(usage: dict, purpose: str) -> None:
+        await services.spend.record(
+            provider="fal", model=model_name, purpose=f"coach.{purpose}",
+            est_usd=Decimal(str(usage.get("cost") or 0)),
+            units={"in": usage.get("prompt_tokens"), "out": usage.get("completion_tokens")})
+
+    async def budget_ok() -> bool:
+        try:
+            await services.spend.check("coach")
+        except SpendCapExceeded:
+            return False
+        return True
+
+    return on_usage, budget_ok
+
+
 def get_agent(services: Any) -> CoachAgent:
     agent = getattr(services, "coach", None)
     if agent is not None:
@@ -47,12 +69,14 @@ def get_agent(services: Any) -> CoachAgent:
     s = services.settings
     if s.coach_llm == "off":
         raise CoachDisabled("COACH_LLM=off")
+    on_usage = budget_ok = None  # local and fake models cost nothing
     if s.coach_llm == "ollama":
         model: Any = OllamaChat(base_url=s.coach_ollama_url, model=s.coach_model,
                                 num_ctx=s.coach_num_ctx, num_thread=s.coach_num_thread,
                                 think=s.coach_think)
     elif s.coach_llm == "fal":
         model = FalChat(api_key=s.fal_key, model=s.coach_fal_model, timeout_s=20.0)
+        on_usage, budget_ok = _spend_hooks(services, s.coach_fal_model)
     else:
         model = FakeChat()
     agent = CoachAgent(
@@ -60,6 +84,7 @@ def get_agent(services: Any) -> CoachAgent:
         store=StateStore(s.data_dir / "coach" / "state.json"),
         config=CoachConfig(history_budget_tokens=s.coach_history_budget, tz=s.tz),
         extra_state=_outcomes(services) if s.delegate_llm != "off" else None,
+        on_usage=on_usage, budget_ok=budget_ok,
     )
     services.coach = agent
     return agent

@@ -16,7 +16,7 @@ import asyncio
 import inspect
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -41,6 +41,11 @@ EVENT_TEXT: dict[str, str] = {
 }
 
 FALLBACK_SAY = "Sorry, I lost that. Say it once more?"
+BUDGET_SAY = ("I'm out of AI budget for this month, so I'll stay quiet. "
+              "Your list is still on the phone.")
+
+UsageHook = Callable[[dict[str, Any], str], Awaitable[None]]  # (usage, purpose)
+BudgetGate = Callable[[], Awaitable[bool]]  # True: a paid call is allowed
 
 
 @dataclass
@@ -67,7 +72,9 @@ class CoachAgent:
     def __init__(self, *, model: ChatModel, sink: ActionSink, store: StateStore,
                  config: CoachConfig | None = None,
                  clock: Callable[[], datetime] | None = None,
-                 extra_state: Callable[[], list[str]] | None = None) -> None:
+                 extra_state: Callable[[], list[str]] | None = None,
+                 on_usage: UsageHook | None = None,
+                 budget_ok: BudgetGate | None = None) -> None:
         self.model = model
         self.sink = sink
         self.store = store
@@ -76,6 +83,11 @@ class CoachAgent:
         # Optional one-liners from elsewhere (first calendar event, weather, finished
         # delegated tasks), e.g. lambda: ["first event 09:30 standup"]. May be async.
         self._extra_state = extra_state or (lambda: [])
+        # Spend tracking. The model leaves its last call's usage (with fal's reported cost)
+        # on `last_usage`; every paid call, retries and summaries included, is handed to
+        # on_usage once. budget_ok is asked before a turn; False skips the model.
+        self._on_usage = on_usage
+        self._budget_ok = budget_ok
         self._lock = asyncio.Lock()  # one model, one turn at a time
         self._schema = turn_schema()
         self._compactor: asyncio.Task | None = None
@@ -122,7 +134,11 @@ class CoachAgent:
             user_msg = self._user_message(now, body, extra)
             messages = self._messages(user_msg)
 
-            turn, raw, fallback = await self._ask(messages)
+            if await self._allowed():
+                turn, raw, fallback = await self._ask(messages)
+            else:
+                turn = Turn(say=BUDGET_SAY, phase=self.state.phase, actions=[])
+                raw, fallback = turn.model_dump_json(include={"say", "phase", "actions"}), True
             delivered, failed, notes = await self._execute(turn.actions)
             self._remember(user_msg, raw, turn, delivered, failed, notes)
 
@@ -143,6 +159,27 @@ class CoachAgent:
             log.exception("coach: sink.say failed")
         self._schedule_compaction()
         return reply
+
+    async def _allowed(self) -> bool:
+        if self._budget_ok is None:
+            return True
+        try:
+            return await self._budget_ok()
+        except Exception:  # noqa: BLE001 - a ledger outage must not silence the coach
+            log.exception("coach: budget check failed; allowing the turn")
+            return True
+
+    async def _note_usage(self, purpose: str) -> None:
+        usage = getattr(self.model, "last_usage", None)
+        if not usage:
+            return
+        self.model.last_usage = {}  # count each call once
+        if self._on_usage is None:
+            return
+        try:
+            await self._on_usage(dict(usage), purpose)
+        except Exception:  # noqa: BLE001 - never lose a turn over bookkeeping
+            log.exception("coach: recording usage failed")
 
     def _user_message(self, now: datetime, body: str, extra: list[str]) -> str:
         clock = now.strftime("%H:%M %a")
@@ -171,9 +208,12 @@ class CoachAgent:
         prev = self.state.phase
         for attempt, temp in enumerate((self.cfg.temperature, 0.0)):
             try:
-                raw = await self.model.chat(messages, schema=self._schema,
-                                            max_tokens=self.cfg.max_reply_tokens,
-                                            temperature=temp)
+                try:
+                    raw = await self.model.chat(messages, schema=self._schema,
+                                                max_tokens=self.cfg.max_reply_tokens,
+                                                temperature=temp)
+                finally:
+                    await self._note_usage("turn")  # paid even when the output is unusable
                 return parse_turn(raw, previous_phase=prev), raw, False
             except (ChatError, TurnParseError) as e:
                 log.warning("coach turn attempt %d failed: %s", attempt + 1, e)
@@ -245,10 +285,13 @@ class CoachAgent:
             if self.state.summary:
                 transcript = f"Previous summary: {self.state.summary}\n{transcript}"
             try:
-                text = await self.model.chat(
-                    [{"role": "system", "content": SUMMARY_PROMPT},
-                     {"role": "user", "content": transcript}],
-                    schema=None, max_tokens=110, temperature=0.2)
+                try:
+                    text = await self.model.chat(
+                        [{"role": "system", "content": SUMMARY_PROMPT},
+                         {"role": "user", "content": transcript}],
+                        schema=None, max_tokens=110, temperature=0.2)
+                finally:
+                    await self._note_usage("summary")
                 self.state.summary = " ".join(text.split())[:480]
             except ChatError as e:
                 # No model: keep what code already knows. The to-dos are in [state] anyway.

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, del, errorMessage, getToken, post, setToken } from "../api/client";
 import type { Device, Health, IntegrationStatus, MintResponse } from "../api/types";
-import { Banner, LoadError, Loading, Nav, Spinner, label, relTime } from "../components/ui";
+import { Banner, LoadError, Loading, Spinner, label, relTime } from "../components/ui";
 import { toast, useLoad } from "../lib/hooks";
 
 const OWN_DEVICE_KEY = "myror.device_id";
@@ -107,8 +107,8 @@ export function Settings() {
 
   return (
     <div>
-      <Nav title="Settings" backTo="/more" />
-      <div className="page" style={{ paddingTop: 4 }}>
+      <div className="page">
+        <h1 className="large-title">Settings</h1>
         <div className="section-title">AI budget</div>
         {health.error && !h ? (
           <LoadError error={health.error} retry={health.reload} />

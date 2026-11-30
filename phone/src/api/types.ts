@@ -260,3 +260,13 @@ export interface DelegatedTask {
   /** Present while a draft waits for approval, and after it is sent. */
   draft: { to: string; subject: string; body: string } | null;
 }
+
+/** GET /api/coach/state (server/coach/). */
+export interface CoachState {
+  day: string;
+  phase: string;
+  turns: number;
+  todos: { title: string; priority: "high" | "normal" | "low"; done: boolean }[];
+  delegated: { task: string; kind: string }[];
+  summary: string;
+}

@@ -16,19 +16,20 @@ import { ItemDetail } from "./screens/ItemDetail";
 import { CheckinScreen } from "./screens/Checkin";
 import { Style } from "./screens/Style";
 import { Settings } from "./screens/Settings";
-import { More } from "./screens/More";
+import { Outfits } from "./screens/Outfits";
+import { WARDROBE_PATHS, Wardrobe } from "./screens/Wardrobe";
 import { Tasks, pendingCount, useTasks } from "./screens/Tasks";
 
 function useToken() {
   return useSyncExternalStore(onTokenChange, getToken);
 }
 
+// The app is coach-first (2026-11-29): the closet features sit behind one tab for now.
 const TABS = [
-  { path: "/", label: "Today", icon: Icon.today, match: (p: string) => p === "/" || p.startsWith("/capture") || p.startsWith("/checkin") },
-  { path: "/closet", label: "Closet", icon: Icon.closet, match: (p: string) => p.startsWith("/closet") },
-  { path: "/add", label: "Add", icon: Icon.add, match: (p: string) => p.startsWith("/add") },
-  { path: "/inbox", label: "Inbox", icon: Icon.inbox, match: (p: string) => p.startsWith("/inbox") },
-  { path: "/more", label: "More", icon: Icon.more, match: (p: string) => ["/more", "/style", "/settings", "/tasks"].some((x) => p.startsWith(x)) },
+  { path: "/", label: "Today", icon: Icon.today, match: (p: string) => p === "/" },
+  { path: "/tasks", label: "Tasks", icon: Icon.tasks, match: (p: string) => p.startsWith("/tasks") },
+  { path: "/wardrobe", label: "Closet", icon: Icon.closet, match: (p: string) => WARDROBE_PATHS.some((x) => p === x || p.startsWith(x + "/")) },
+  { path: "/settings", label: "Settings", icon: Icon.settings, match: (p: string) => p.startsWith("/settings") || p === "/more" },
 ];
 
 function TabBar({ path, inboxCount, taskCount }: { path: string; inboxCount: number; taskCount: number }) {
@@ -40,8 +41,8 @@ function TabBar({ path, inboxCount, taskCount }: { path: string; inboxCount: num
           <button key={t.path} className={`tab ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={() => navigate(t.path)}>
             {t.icon}
             <span>{t.label}</span>
-            {t.path === "/inbox" && inboxCount > 0 && <span className="badge">{inboxCount > 99 ? "99+" : inboxCount}</span>}
-            {t.path === "/more" && taskCount > 0 && <span className="badge">{taskCount}</span>}
+            {t.path === "/wardrobe" && inboxCount > 0 && <span className="badge">{inboxCount > 99 ? "99+" : inboxCount}</span>}
+            {t.path === "/tasks" && taskCount > 0 && <span className="badge">{taskCount}</span>}
           </button>
         );
       })}
@@ -107,8 +108,10 @@ export function App() {
   else if (path === "/checkin") screen = <CheckinScreen />;
   else if (path === "/style") screen = <Style />;
   else if (path === "/settings") screen = <Settings />;
-  else if (path === "/more") screen = <More taskCount={taskCount} />;
   else if (path === "/tasks") screen = <Tasks />;
+  else if (path === "/wardrobe") screen = <Wardrobe inboxCount={inboxCount} />;
+  else if (path === "/outfits") screen = <Outfits />;
+  else if (path === "/more") screen = <Settings />;
   else screen = <Today taskCount={taskCount} />;
 
   return (

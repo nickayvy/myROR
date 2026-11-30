@@ -157,7 +157,7 @@ export function Style() {
     <div>
       <Nav
         title="Style"
-        backTo="/more"
+        backTo="/wardrobe"
         right={
           p?.version && !editing ? (
             <button

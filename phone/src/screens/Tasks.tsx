@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, errorMessage } from "../api/client";
 import type { DelegatedTask } from "../api/types";
-import { Empty, LoadError, Loading, Nav, Sheet, Spinner, relTime } from "../components/ui";
+import { Empty, LoadError, Loading, Sheet, Spinner, relTime } from "../components/ui";
 import { toast, useLoad } from "../lib/hooks";
 
 const GMAIL_DRAFTS = "https://mail.google.com/mail/u/0/#drafts";
@@ -170,7 +170,7 @@ export function Tasks() {
 
   return (
     <div className="page">
-      <Nav title="Tasks" backTo="/more" />
+      <h1 className="large-title">Tasks</h1>
       <p className="muted" style={{ marginTop: 0 }}>
         Emails the mirror drafts for you wait here. Nothing is sent until you tap Send.
       </p>

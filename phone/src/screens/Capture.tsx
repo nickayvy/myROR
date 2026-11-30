@@ -94,7 +94,7 @@ export function Capture() {
 
   return (
     <div>
-      <Nav title="Mirror photo" backTo="/" />
+      <Nav title="Mirror photo" backTo="/wardrobe" />
       <div className="page" style={{ paddingTop: 8 }}>
         {error && <Banner kind="bad">{error}</Banner>}
         {(state === "cover_reminder" || (coverOpen && !running)) && (

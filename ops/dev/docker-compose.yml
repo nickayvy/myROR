@@ -64,6 +64,7 @@ services:
       # fake (answers {}) by default; LLM=scripted for ops/dev/e2e.py
       LLM: ${LLM:-fake}
       DELEGATE_LLM: ${DELEGATE_LLM:-off}
+      COACH_LLM: ${COACH_LLM:-off}
       BG_REMOVER: fake
       SEGMENTER: fake
       EMBEDDER: fake

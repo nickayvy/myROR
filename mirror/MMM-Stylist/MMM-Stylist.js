@@ -70,7 +70,7 @@ Module.register("MMM-Stylist", {
 			this.ensureBodyLayers();
 			this.render();
 		} else if (n === "STYLIST_SHOW_PAIRING") {
-			this.sendSocketNotification("PAIR_REQUEST");
+			this.sendSocketNotification("PAIR_REQUEST", { forced: true });
 		} else if (n === "STYLIST_HIDE_PAIRING") {
 			this.pair = null;
 			this.renderPair();
@@ -477,7 +477,8 @@ Module.register("MMM-Stylist", {
 			exp.textContent = `Code expires in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 			if (s === 0) {
 				clearInterval(this.pairTimer);
-				if (this.config.pairWhenUnpaired) this.sendSocketNotification("PAIR_REQUEST"); // fresh code
+				// The unpaired QR renews itself; one shown on request just goes away.
+				if (this.config.pairWhenUnpaired && !p.forced) this.sendSocketNotification("PAIR_REQUEST");
 				else {
 					this.pair = null;
 					this.renderPair();

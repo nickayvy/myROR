@@ -257,9 +257,7 @@ export function Settings() {
             ))
           )}
         </div>
-        <p className="tiny" style={{ margin: "8px 4px 0" }}>
-          To pair another phone, show the pairing QR code on the mirror and scan it with that phone's Camera app.
-        </p>
+        <PairAnother />
 
         <div className="section-title">Mirror</div>
         <div className="list">
@@ -294,4 +292,44 @@ export function rememberOwnDevice(id: string): void {
   } catch {
     /* ignore */
   }
+}
+
+/** Put the pairing QR on the mirror so another phone can scan it. */
+function PairAnother() {
+  const [up, setUp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (show: boolean) => {
+    setBusy(true);
+    try {
+      const r = await post<{ shown: number }>(show ? "/api/pair/show" : "/api/pair/hide");
+      if (r.shown === 0) {
+        toast({ text: "The mirror isn't connected right now.", kind: "error" });
+        setUp(false);
+      } else {
+        setUp(show);
+        toast(show ? "Pairing QR is on the mirror. Scan it with the other phone's Camera app." : "Pairing QR hidden.");
+      }
+    } catch (e) {
+      toast({ text: errorMessage(e), kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="btn-row mt">
+        <button className="btn tinted" disabled={busy} onClick={() => void run(true)}>
+          Show pairing QR on the mirror
+        </button>
+        {up && (
+          <button className="btn" disabled={busy} onClick={() => void run(false)}>
+            Hide
+          </button>
+        )}
+      </div>
+      <p className="tiny" style={{ margin: "8px 4px 0" }}>
+        Then scan it with the other phone&apos;s Camera app. The code lasts 5 minutes and disappears once a phone pairs.
+      </p>
+    </>
+  );
 }

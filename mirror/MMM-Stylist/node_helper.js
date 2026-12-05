@@ -101,7 +101,7 @@ module.exports = NodeHelper.create({
 		} else if (n === "SHOWN") {
 			void this.reportShown(payload.id);
 		} else if (n === "PAIR_REQUEST") {
-			void this.pairCode();
+			void this.pairCode(!!(payload && payload.forced));
 		} else if (n === "REFRESH_OUTFITS") {
 			if (Date.now() - this.lastImageRefresh > 60 * 1000) {
 				this.lastImageRefresh = Date.now();
@@ -238,11 +238,14 @@ module.exports = NodeHelper.create({
 		}
 	},
 
-	async pairCode () {
+	/** forced: shown on request (POST /api/pair/show, STYLIST_SHOW_PAIRING) rather than
+	 * because no phone is paired. A forced QR shows one code and goes away when it expires;
+	 * the unpaired QR keeps renewing itself. */
+	async pairCode (forced = false) {
 		try {
 			const body = this.cfg.phoneBaseUrl ? { base_url: this.cfg.phoneBaseUrl } : {};
 			const r = await this.api("/api/pair/code", { method: "POST", body });
-			this.send("PAIR", { code: r.code, qr: r.qr_png, url: r.pair_url, expiresAt: Date.now() + r.expires_in * 1000 });
+			this.send("PAIR", { code: r.code, qr: r.qr_png, url: r.pair_url, expiresAt: Date.now() + r.expires_in * 1000, forced });
 		} catch (e) {
 			Log.warn(`[MMM-Stylist] pair code: ${e.message}`);
 		}
@@ -322,7 +325,10 @@ module.exports = NodeHelper.create({
 				if (d.present && Date.now() - this.outfitsAt > OUTFIT_REFRESH_AFTER_MS) void this.loadOutfits();
 				break;
 			case "pair.show":
-				void this.pairCode();
+				void this.pairCode(true);
+				break;
+			case "pair.hide":
+				this.send("PAIR_DONE", {});
 				break;
 			case "pair.done":
 				this.send("PAIR_DONE", d);

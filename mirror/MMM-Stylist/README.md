@@ -51,6 +51,12 @@ Restart MagicMirror (`pm2 restart mm` or the systemd unit).
 
 Notifications it accepts from other modules: `STYLIST_SHOW_PAIRING`, `STYLIST_HIDE_PAIRING`.
 
+To put the pairing QR on screen on demand (to pair another phone):
+- **On the phone:** Settings → Paired devices → "Show pairing QR on the mirror".
+- **On the Pi:** `curl -X POST http://127.0.0.1:8000/api/pair/show`. To take it down, use `/api/pair/hide`.
+
+A QR shown on request goes away when its code expires (5 minutes) or a phone pairs. The QR shown because no phone is paired keeps renewing itself.
+
 ## States
 
 - **Off**: the `presence` event says nobody is there for `offDelay`: all modules hide (black

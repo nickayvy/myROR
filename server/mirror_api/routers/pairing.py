@@ -1,4 +1,11 @@
-"""Pairing. POST /api/pair/code (mirror only) and POST /api/pair (phone, no token)."""
+"""Pairing.
+
+POST /api/pair/code   mirror only: a new code + QR
+POST /api/pair        phone, no token: trade a code for a device token
+POST /api/pair/show   paired device or the Pi: put the pairing QR on the mirror screen
+                      (pair another phone). Returns {"shown": <mirror screens reached>}
+POST /api/pair/hide   paired device or the Pi: take it down again
+"""
 
 from __future__ import annotations
 
@@ -9,11 +16,11 @@ from typing import Literal
 from uuid import UUID
 
 import qrcode
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from mirror_api.auth import PairingError
-from mirror_api.deps import AuthDep, HubDep, LocalOnly
+from mirror_api.deps import AuthDep, HubDep, LocalOnly, require_device
 
 AUTH = "none"
 router = APIRouter(prefix="/api", tags=["pairing"])
@@ -85,3 +92,21 @@ async def pair(body: PairRequest, auth: AuthDep, hub: HubDep) -> PairResponse:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid or expired code") from None
     await hub.broadcast("pair.done", {"device_id": str(device.id), "name": device.name})
     return PairResponse(device_id=device.id, token=token)
+
+
+class ShownResponse(BaseModel):
+    shown: int  # mirror screens that received it; 0 = the mirror isn't connected
+
+
+# The module is AUTH = "none" (a phone pairs before it has a token), so these two carry
+# their own guard: a paired device's token or the Pi itself; shortcut tokens are refused.
+@router.post("/pair/show", dependencies=[Depends(require_device)], response_model=ShownResponse)
+async def show_pairing(hub: HubDep) -> ShownResponse:
+    """The mirror asks for a fresh code itself (its node_helper calls /pair/code) and
+    shows it until it expires or a phone pairs."""
+    return ShownResponse(shown=await hub.broadcast("pair.show", audience="mirror"))
+
+
+@router.post("/pair/hide", dependencies=[Depends(require_device)], response_model=ShownResponse)
+async def hide_pairing(hub: HubDep) -> ShownResponse:
+    return ShownResponse(shown=await hub.broadcast("pair.hide", audience="mirror"))
